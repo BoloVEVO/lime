@@ -233,6 +233,28 @@ class AL
 	public static inline var FILTER_LOWPASS:Int = 0x0001;
 	public static inline var FILTER_HIGHPASS:Int = 0x0002;
 	public static inline var FILTER_BANDPASS:Int = 0x0003;
+	#if lime_openalsoft
+	/* AL_SOFT_direct_channels extension */
+	public static inline var DIRECT_CHANNELS_SOFT:Int = 0x1033;
+	/* AL_SOFT_direct_channels_remix extension */
+	public static inline var DROP_UNMATCHED_SOFT:Int = 0x0001;
+	public static inline var REMIX_UNMATCHED_SOFT:Int = 0x0002;
+	#end
+	/* AL_SOFT_source_latency extension, read with getSourcedvSOFT, which gives 0 without it */
+	/**
+		The name of a source's playback offset in sample frames, with the output's
+		latency in nanoseconds, from the `AL_SOFT_source_latency` extension of
+		OpenAL Soft. OpenAL Soft gives these only as 64-bit integers, which no Lime
+		call reads, so `getSourcedvSOFT` gives 0 for it. Use
+		`SEC_OFFSET_LATENCY_SOFT` instead.
+	**/
+	public static inline var SAMPLE_OFFSET_LATENCY_SOFT:Int = 0x1200;
+	/**
+		The name to read with `getSourcedvSOFT` for a source's playback offset and
+		the output's latency, both in seconds, from the `AL_SOFT_source_latency`
+		extension of OpenAL Soft.
+	**/
+	public static inline var SEC_OFFSET_LATENCY_SOFT:Int = 0x1201;
 
 	public static inline var DEVICE_CLOCK_SOFT:Int = 0x1600;
 	public static inline var DEVICE_LATENCY_SOFT:Int = 0x1601;
@@ -401,6 +423,18 @@ class AL
 		#end
 	}
 
+	/**
+		Deletes an auxiliary effect slot that `createAux` made. Without this, Lime
+		deletes it once it is garbage collected. It does nothing where there is no
+		OpenAL.
+	**/
+	public static function deleteAux(aux:ALAuxiliaryEffectSlot):Void
+	{
+		#if (lime_cffi && lime_openal && !macro)
+		NativeCFFI.lime_al_delete_auxiliary_effect_slot(aux);
+		#end
+	}
+
 	public static function deleteBuffer(buffer:ALBuffer):Void
 	{
 		#if (lime_cffi && lime_openal && !macro)
@@ -418,6 +452,28 @@ class AL
 		var buffers = _buffers;
 		#end
 		NativeCFFI.lime_al_delete_buffers(buffers.length, buffers);
+		#end
+	}
+
+	/**
+		Deletes an effect that `createEffect` made. Without this, Lime deletes it
+		once it is garbage collected. It does nothing where there is no OpenAL.
+	**/
+	public static function deleteEffect(effect:ALEffect):Void
+	{
+		#if (lime_cffi && lime_openal && !macro)
+		NativeCFFI.lime_al_delete_effect(effect);
+		#end
+	}
+
+	/**
+		Deletes a filter that `createFilter` made. Without this, Lime deletes it
+		once it is garbage collected. It does nothing where there is no OpenAL.
+	**/
+	public static function deleteFilter(filter:ALFilter):Void
+	{
+		#if (lime_cffi && lime_openal && !macro)
+		NativeCFFI.lime_al_delete_filter(filter);
 		#end
 	}
 
@@ -529,8 +585,9 @@ class AL
 	{
 		#if (lime_cffi && lime_openal && !macro)
 		var result = NativeCFFI.lime_al_gen_sources(n);
-		#if hl
+		// With no context current OpenAL makes nothing, and the bindings give null
 		if (result == null) return [];
+		#if hl
 		var _result = [];
 		for (i in 0...result.length)
 			_result[i] = result[i];
@@ -556,8 +613,9 @@ class AL
 	{
 		#if (lime_cffi && lime_openal && !macro)
 		var result = NativeCFFI.lime_al_gen_buffers(n);
-		#if hl
+		// With no context current OpenAL makes nothing, and the bindings give null
 		if (result == null) return [];
+		#if hl
 		var _result = [];
 		for (i in 0...result.length)
 			_result[i] = result[i];
@@ -582,7 +640,7 @@ class AL
 	public static function getBooleanv(param:Int, count:Int = 1):Array<Bool>
 	{
 		#if (lime_cffi && lime_openal && !macro)
-		var result = NativeCFFI.lime_al_get_booleanv(param, 1);
+		var result = NativeCFFI.lime_al_get_booleanv(param, count);
 		#if hl
 		if (result == null) return [];
 		var _result = [];
@@ -931,6 +989,34 @@ class AL
 		#end
 	}
 
+	/**
+		Reads double precision values of a source, from the `AL_SOFT_source_latency`
+		extension of OpenAL Soft. `SEC_OFFSET_LATENCY_SOFT` gives the playback
+		offset and the output's latency, in seconds. Without the extension, the
+		values are 0.
+
+		@param count	The number of values to read. By default, as many as
+		`param` gives: 2 for `SEC_OFFSET_LATENCY_SOFT`, otherwise 1.
+	**/
+	public static function getSourcedvSOFT(source:ALSource, param:Int, ?count:Int):Array<Float>
+	{
+		#if (lime_cffi && lime_openal && !macro)
+		if (count == null) count = (param == SEC_OFFSET_LATENCY_SOFT) ? 2 : 1;
+		var result = NativeCFFI.lime_al_get_sourcedv_soft(source, param, count);
+		#if hl
+		if (result == null) return [];
+		var _result:Array<Float> = [];
+		for (i in 0...result.length)
+			_result[i] = result[i];
+		return _result;
+		#else
+		return result;
+		#end
+		#else
+		return null;
+		#end
+	}
+
 	public static function getSourcef(source:ALSource, param:Int):Float
 	{
 		#if (lime_cffi && lime_openal && !macro)
@@ -999,6 +1085,19 @@ class AL
 	{
 		#if (lime_cffi && lime_openal && !macro)
 		return NativeCFFI.lime_al_get_sourcei(source, param);
+		#else
+		return 0;
+		#end
+	}
+
+	/**
+		An integer property of a source, without the box `getSourcei` gives it
+		in, for the polling Lime's own sources do. Not for `AL.BUFFER`.
+	**/
+	@:noCompletion public static function __getSourceInt(source:ALSource, param:Int):Int
+	{
+		#if (lime_cffi && lime_openal && !macro)
+		return NativeCFFI.lime_al_get_sourcei_int(source, param);
 		#else
 		return 0;
 		#end

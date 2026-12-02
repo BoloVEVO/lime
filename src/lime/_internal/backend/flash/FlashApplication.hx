@@ -3,8 +3,12 @@ package lime._internal.backend.flash;
 import flash.ui.MultitouchInputMode;
 import flash.ui.Multitouch;
 import lime.app.Application;
+import lime.app.FrameOptions;
+import lime.app.FrameProfile;
+import lime.app.VSyncMode;
 import lime.media.AudioManager;
 import lime.system.Orientation;
+import lime.ui.Menu;
 import lime.ui.Window;
 
 @:access(lime.app.Application)
@@ -36,8 +40,20 @@ class FlashApplication
 
 	public function exit():Void {}
 
+	public function configureFrameTiming(profile:FrameProfile, frameRate:Float, options:FrameOptions):Void {}
+
+	// Frames follow the stage frame rate
+	public function requestFrame():Void {}
+
+	// And each hands over what waits for the main thread
+	public function requestDelivery():Void {}
+
 	public function getDeviceOrientation():Orientation
 	{
 		return UNKNOWN;
 	}
+
+	public function setMenu(menu:Menu):Void {}
+
+	public function setVSyncMode(mode:VSyncMode):Void {}
 }

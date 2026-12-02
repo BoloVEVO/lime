@@ -218,6 +218,7 @@ private class TimerTask extends java.util.TimerTask
 #else
 import lime.system.System;
 
+@:access(lime.system.System)
 class Timer
 {
 	private static var sRunningTimers:Array<Timer> = [];
@@ -229,9 +230,15 @@ class Timer
 	public function new(time:Float)
 	{
 		mTime = time;
-		sRunningTimers.push(this);
+		// Queued for the main thread, which alone changes the running timers (#2628)
+		lime._internal.backend.native.NativeTimers.add(this);
 		mFireAt = getMS() + mTime;
 		mRunning = true;
+
+		// Timers run from the application's updates. With an idle frame rate the next update
+		// may be a long way off, so the loop is told when this one is due
+		var application = lime.app.Application.current;
+		if (application != null && @:privateAccess application.__backend != null) @:privateAccess application.__backend.__requestTimer(mTime);
 	}
 
 	public static function delay(f:Void->Void, time:Int)
@@ -249,7 +256,8 @@ class Timer
 
 	private static function getMS():Float
 	{
-		return System.getTimer();
+		// System.getTimer wraps after 24.8 days, which would stop every timer
+		return System.__getTimer();
 	}
 
 	public static function measure<T>(f:Void->T, ?pos:PosInfos):T
@@ -264,7 +272,7 @@ class Timer
 
 	public static inline function stamp():Float
 	{
-		var timer = System.getTimer();
+		var timer = getMS();
 		return (timer > 0 ? timer / 1000 : 0);
 	}
 

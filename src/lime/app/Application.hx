@@ -10,6 +10,7 @@ import lime.ui.Joystick;
 import lime.ui.JoystickHatPosition;
 import lime.ui.KeyCode;
 import lime.ui.KeyModifier;
+import lime.ui.Menu;
 import lime.ui.MouseButton;
 import lime.ui.MouseWheelMode;
 import lime.ui.Touch;
@@ -28,6 +29,7 @@ import haxe.Int64;
 @:fileXml('tags="haxe,release"')
 @:noDebug
 #end
+@:access(lime.ui.Menu)
 @:access(lime.ui.Window)
 class Application extends Module
 {
@@ -35,6 +37,16 @@ class Application extends Module
 		The current Application instance that is executing
 	**/
 	public static var current(default, null):Application;
+
+	/**
+		Whether the application has its own menu bar, set using `menu`.
+
+		This is `true` on macOS, where the menu bar belongs to the application
+		rather than to its windows, and on HTML5, where windows without a menu
+		of their own show it. Elsewhere, use `Window.menu` when
+		`Window.supportsMenu` is `true`.
+	**/
+	public static var supportsMenu(get, never):Bool;
 
 	/**
 		The device's orientation.
@@ -47,12 +59,61 @@ class Application extends Module
 	public var meta:Map<String, String>;
 
 	/**
+		The menu bar of the application, or `null` for the default menu bar.
+
+		On macOS, the submenu of the first item becomes the application menu,
+		which is titled with the application name. Other top-level items should
+		have submenus. Changes to the menu are applied immediately.
+
+		On macOS, the menu starts as a copy of the default menu bar, with its
+		About, Hide, Services, Quit and Window items, so that items can be added
+		to it. Those items still do what they do on the default menu bar, and are
+		selected as other items are, although canceling `onSelect` does not stop
+		them. Setting `null` restores the default.
+
+		Has no visible effect where `Application.supportsMenu` is `false`.
+	**/
+	public var menu(get, set):Menu;
+
+	/**
 		A list of currently attached Module instances
 	**/
 	public var modules(default, null):Array<IModule>;
 
 	/**
-		Update events are dispatched each frame (usually just before rendering)
+		Advanced frame pacing options for the current application.
+		On native targets, these settings apply to the shared
+		application main loop.
+	**/
+	public var frameOptions(get, set):FrameOptions;
+
+	/**
+		The time between this update and the one before it, in milliseconds.
+
+		`onUpdate` gives the same time rounded to whole milliseconds, carrying what
+		it rounds off to the next update. This is the time as the frame loop
+		measured it: at 60 frames a second it stays near 16.67, where `onUpdate`
+		gives 17, 17 and 16 in turn, so movement that is scaled by it is even from
+		one frame to the next. On Flash and AIR it is in whole milliseconds.
+	**/
+	public var frameDeltaTime(default, null):Float = 0;
+
+	/**
+		The current frame pacing profile for this application.
+		On native targets, this controls the shared application
+		main loop strategy. See `FrameProfile` for how it combines with
+		`frameOptions`, `vsyncMode` and `Window.frameRate`.
+	**/
+	public var frameProfile(get, set):FrameProfile;
+
+	/**
+		Update events are dispatched each frame (usually just before rendering),
+		with the milliseconds since the last one. `frameDeltaTime` has that time
+		with its fractions.
+
+		On native targets, every event that reached the application before a frame
+		is dispatched before that frame's update, however long frames or listeners
+		take, so an update always follows the input that came before it.
 	**/
 	public var onUpdate = new Event<Float->Void>();
 
@@ -90,9 +151,26 @@ class Application extends Module
 	**/
 	public var windows(get, null):Array<Window>;
 
+	/**
+		The requested vertical-sync behavior for this application.
+		On native targets, this applies to the shared application
+		render loop and active windows.
+	**/
+	public var vsyncMode(get, set):VSyncMode;
+
 	@:noCompletion private var __backend:ApplicationBackend;
+	@:noCompletion private var __frameRate:Float;
+	@:noCompletion private var __frameConfigured:Bool;
+	@:noCompletion private var __frameOptions:FrameOptions;
+	@:noCompletion private var __frameProfile:FrameProfile;
+	@:noCompletion private var __menu:Menu;
+	// What threads hand to the main thread is handed over in each update. Where frames come at
+	// an idle rate it is handed over between them as well, with no update or render, by this.
+	@:noCompletion private var __onDeliver = new Event<Void->Void>();
 	@:noCompletion private var __preloader:Preloader;
+	@:noCompletion private var __vsyncMode:VSyncMode;
 	@:noCompletion private var __window:Window;
+	@:noCompletion private var __windowCreationError:String;
 	@:noCompletion private var __windowByID:Map<Int, Window>;
 	@:noCompletion private var __windows:Array<Window>;
 
@@ -103,7 +181,11 @@ class Application extends Module
 		var p = untyped Application.prototype;
 		untyped Object.defineProperties(p,
 			{
+				"frameOptions": {get: p.get_frameOptions, set: p.set_frameOptions},
+				"frameProfile": {get: p.get_frameProfile, set: p.set_frameProfile},
+				"menu": {get: p.get_menu, set: p.set_menu},
 				"preloader": {get: p.get_preloader},
+				"vsyncMode": {get: p.get_vsyncMode, set: p.set_vsyncMode},
 				"window": {get: p.get_window},
 				"windows": {get: p.get_windows}
 			});
@@ -124,10 +206,24 @@ class Application extends Module
 
 		meta = new Map();
 		modules = new Array();
+		__frameRate = 60;
+		__frameConfigured = false;
+		__frameOptions =
+			{
+				timePrecision: TimePrecision.AUTO,
+				busyWait: BusyWaitMode.AUTO,
+				uncapMode: UncapMode.OFF,
+				backgroundFrameRate: 30,
+				idleFrameRate: 0
+			};
+		__frameProfile = FrameProfile.BALANCED;
 		__windowByID = new Map();
 		__windows = new Array();
+		__vsyncMode = VSyncMode.OFF;
 
 		__backend = new ApplicationBackend(this);
+		__backend.configureFrameTiming(__frameProfile, __frameRate, __copyFrameOptions(__frameOptions));
+		__backend.setVSyncMode(__vsyncMode);
 
 		__registerLimeModule(this);
 
@@ -149,6 +245,7 @@ class Application extends Module
 	/**
 		Creates a new Window and adds it to the Application
 		@param	attributes	A set of parameters to initialize the window
+		@return	The new Window, or null if it could not be created
 	**/
 	public function createWindow(attributes:WindowAttributes):Window
 	{
@@ -156,6 +253,28 @@ class Application extends Module
 		__addWindow(window);
 		return window;
 	}
+
+	#if (lime_cffi && sys && !macro)
+	@:noCompletion private function __failFirstWindow():Void
+	{
+		var message = "Could not create a window";
+		if (__windowCreationError != null && __windowCreationError != "") message += ": " + __windowCreationError;
+		#if software_gl
+		message += "\n\nSetting the environment variable LIME_SOFTWARE_GL=1 draws without the GPU.";
+		#end
+		try
+		{
+			Sys.stderr().writeString(message + "\n");
+		}
+		catch (e:Dynamic)
+		{
+			// A desktop application may have no stderr
+		}
+		var title = meta != null && meta.exists("title") ? meta.get("title") : "";
+		@:privateAccess lime._internal.backend.native.NativeCFFI.lime_window_alert(null, message, title);
+		lime.system.System.exit(1);
+	}
+	#end
 
 	/**
 		Execute the Application. On native platforms, this method
@@ -167,7 +286,22 @@ class Application extends Module
 	{
 		Application.current = this;
 
+		#if (lime_cffi && sys && !macro)
+		// An application that starts with no window, as its first one couldn't be made, says why and ends, whichever
+		// template made it, where only Lime's own ApplicationMain did (#2606)
+		if (window == null && __windows.length == 0 && __windowCreationError != null) __failFirstWindow();
+		#end
+
 		return __backend.exec();
+	}
+
+	/**
+		Configure the frame pacing profile, optional pacing overrides,
+		and optional vertical-sync mode at runtime.
+	**/
+	public function configureFrameTiming(profile:FrameProfile, ?options:FrameOptions, ?vsyncMode:VSyncMode):Void
+	{
+		__applyFrameConfiguration(profile, options, vsyncMode, true);
 	}
 
 	/**
@@ -473,6 +607,38 @@ class Application extends Module
 	}
 
 	/**
+		Asks for a frame: an update, and a render of each window.
+
+		It is for applications that set `FrameOptions.idleFrameRate` to draw only
+		when something changes. The frame comes once the events being handled have
+		been, and no sooner than the frame rate allows after the last one, so asking
+		on every mouse move still draws no more than `Window.frameRate` frames a
+		second. Asking several times before the frame comes gives one frame. An
+		application that animates asks again from each update, and gets its frames
+		at the frame rate.
+
+		It can be called from any thread, which wakes an application that is
+		waiting, as when work on another thread ends with something to show.
+
+		Without an idle frame rate, frames already come as often as the frame rate
+		allows, and this changes nothing. While every window is minimised or
+		hidden, frames keep to `FrameOptions.backgroundFrameRate`. On HTML5 the
+		frame comes with the browser's next animation frame. Flash and AIR frames
+		follow the stage frame rate, where this does nothing.
+	**/
+	public function requestFrame():Void
+	{
+		if (__backend != null) __backend.requestFrame();
+	}
+
+	// Asks for `__onDeliver`, for something that waits to be handed over on the main thread.
+	// From any thread. It brings no frame: a listener that changes what is drawn asks for one.
+	@:noCompletion private function __requestDelivery():Void
+	{
+		if (__backend != null) __backend.requestDelivery();
+	}
+
+	/**
 		Called when a render event is fired on the primary window
 		@param	context	The render context ready to be rendered
 	**/
@@ -532,8 +698,15 @@ class Application extends Module
 
 	@:noCompletion private function __createWindow(attributes:WindowAttributes):Window
 	{
+		__windowCreationError = null;
 		var window = new Window(this, attributes);
-		if (window.id == -1) return null;
+		if (window.id == -1)
+		{
+			// A failure without a message is still one, which exec() reports
+			if (__windowCreationError == null) __windowCreationError = "";
+			return null;
+		}
+		__seedFrameConfiguration(attributes);
 		return window;
 	}
 
@@ -575,6 +748,11 @@ class Application extends Module
 			__windows.remove(window);
 			__windowByID.remove(window.id);
 			window.close();
+
+			if (window.__menu != null)
+			{
+				@:privateAccess window.__menu.__windows.remove(window);
+			}
 
 			__checkForAllWindowsClosed();
 		}
@@ -659,6 +837,41 @@ class Application extends Module
 		return __preloader;
 	}
 
+	@:noCompletion private inline function get_frameOptions():FrameOptions
+	{
+		return __copyFrameOptions(__frameOptions);
+	}
+
+	@:noCompletion private inline function get_frameProfile():FrameProfile
+	{
+		return __frameProfile;
+	}
+
+	@:noCompletion private function get_menu():Menu
+	{
+		#if (lime_cffi && !macro && mac)
+		// macOS has a menu bar of its own from the start, which the menu copies
+		if (__menu == null)
+		{
+			var defaultMenu = lime._internal.backend.native.NativeMenu.getApplicationMenu();
+			if (defaultMenu != null) set_menu(defaultMenu);
+		}
+		#end
+
+		return __menu;
+	}
+
+	@:noCompletion private static function get_supportsMenu():Bool
+	{
+		#if (lime_cffi && !macro)
+		return (lime._internal.backend.native.NativeMenu.getSupport() & lime._internal.backend.native.NativeMenu.SUPPORT_APPLICATION) != 0;
+		#elseif (js && html5)
+		return true;
+		#else
+		return false;
+		#end
+	}
+
 	@:noCompletion private inline function get_window():Window
 	{
 		return __window;
@@ -669,9 +882,216 @@ class Application extends Module
 		return __windows;
 	}
 
+	@:noCompletion private inline function get_vsyncMode():VSyncMode
+	{
+		return __vsyncMode;
+	}
+
+	@:noCompletion private function set_frameOptions(value:FrameOptions):FrameOptions
+	{
+		__applyFrameConfiguration(__frameProfile, value, __vsyncMode, true);
+		return __copyFrameOptions(__frameOptions);
+	}
+
+	@:noCompletion private function set_frameProfile(value:FrameProfile):FrameProfile
+	{
+		__applyFrameConfiguration(value, __frameOptions, __vsyncMode, true);
+		return __frameProfile;
+	}
+
+	@:noCompletion private function set_menu(value:Menu):Menu
+	{
+		if (value != __menu)
+		{
+			if (__menu != null) __menu.__application = null;
+			__menu = value;
+			if (value != null) value.__application = this;
+
+			__backend.setMenu(value);
+		}
+
+		return value;
+	}
+
+	@:noCompletion private function set_vsyncMode(value:VSyncMode):VSyncMode
+	{
+		__applyFrameConfiguration(__frameProfile, __frameOptions, value, true);
+		return __vsyncMode;
+	}
+
 	@:noCompletion private function get_deviceOrientation():Orientation
 	{
 		return __backend.getDeviceOrientation();
+	}
+
+	@:noCompletion private function __applyFrameConfiguration(profile:FrameProfile, ?options:FrameOptions, ?vsyncMode:VSyncMode, lock:Bool):Void
+	{
+		__frameProfile = (profile != null) ? profile : __frameProfile;
+		__frameOptions = __normalizeFrameOptions(options, __frameOptions);
+		__vsyncMode = (vsyncMode != null) ? vsyncMode : __vsyncMode;
+
+		if (lock)
+		{
+			__frameConfigured = true;
+		}
+
+		if (__backend != null)
+		{
+			__backend.configureFrameTiming(__frameProfile, __frameRate, __copyFrameOptions(__frameOptions));
+			__backend.setVSyncMode(__vsyncMode);
+		}
+	}
+
+	@:noCompletion private function __copyFrameOptions(value:FrameOptions):FrameOptions
+	{
+		if (value == null)
+		{
+			return {
+				timePrecision: TimePrecision.AUTO,
+				busyWait: BusyWaitMode.AUTO,
+				uncapMode: UncapMode.OFF,
+				backgroundFrameRate: 30,
+				idleFrameRate: 0
+			};
+		}
+
+		return {
+			timePrecision: value.timePrecision,
+			busyWait: value.busyWait,
+			uncapMode: value.uncapMode,
+			backgroundFrameRate: Reflect.hasField(value, "backgroundFrameRate") ? value.backgroundFrameRate : 30,
+			idleFrameRate: Reflect.hasField(value, "idleFrameRate") ? value.idleFrameRate : 0
+		};
+	}
+
+	@:noCompletion private function __normalizeFrameOptions(value:FrameOptions, fallback:FrameOptions):FrameOptions
+	{
+		var base = __copyFrameOptions(fallback);
+
+		if (value == null)
+		{
+			return base;
+		}
+
+		if (Reflect.hasField(value, "timePrecision")) base.timePrecision = value.timePrecision;
+		if (Reflect.hasField(value, "busyWait")) base.busyWait = value.busyWait;
+		if (Reflect.hasField(value, "uncapMode")) base.uncapMode = value.uncapMode;
+		if (Reflect.hasField(value, "backgroundFrameRate")) base.backgroundFrameRate = value.backgroundFrameRate;
+		if (Reflect.hasField(value, "idleFrameRate")) base.idleFrameRate = value.idleFrameRate;
+
+		return base;
+	}
+
+	@:noCompletion private function __resolveFrameRate(attributes:WindowAttributes):Float
+	{
+		if (__frameConfigured)
+		{
+			return __frameRate;
+		}
+
+		if (attributes != null && Reflect.hasField(attributes, "frameRate"))
+		{
+			return __normalizeFrameRate(attributes.frameRate);
+		}
+
+		return __frameRate;
+	}
+
+	@:noCompletion private function __resolveFrameOptions(attributes:WindowAttributes):FrameOptions
+	{
+		if (__frameConfigured)
+		{
+			return __copyFrameOptions(__frameOptions);
+		}
+
+		var options = __copyFrameOptions(__frameOptions);
+
+		if (attributes != null)
+		{
+			if (Reflect.hasField(attributes, "frameOptions") && attributes.frameOptions != null)
+			{
+				options = __normalizeFrameOptions(attributes.frameOptions, options);
+			}
+		}
+
+		return options;
+	}
+
+	@:noCompletion private function __resolveFrameProfile(attributes:WindowAttributes):FrameProfile
+	{
+		if (__frameConfigured)
+		{
+			return __frameProfile;
+		}
+
+		if (attributes != null && Reflect.hasField(attributes, "frameProfile") && attributes.frameProfile != null)
+		{
+			return attributes.frameProfile;
+		}
+
+		return __frameProfile;
+	}
+
+	@:noCompletion private function __resolveVSyncMode(attributes:WindowAttributes):VSyncMode
+	{
+		if (__frameConfigured)
+		{
+			return __vsyncMode;
+		}
+
+		if (attributes != null && Reflect.hasField(attributes, "context") && attributes.context != null)
+		{
+			var context = attributes.context;
+
+			if (Reflect.hasField(context, "vsyncMode") && context.vsyncMode != null)
+			{
+				return context.vsyncMode;
+			}
+
+			if (Reflect.hasField(context, "vsync") && context.vsync)
+			{
+				return VSyncMode.ON;
+			}
+		}
+
+		return __vsyncMode;
+	}
+
+	@:allow(lime.ui.Window)
+	@:noCompletion private function __seedFrameConfiguration(attributes:WindowAttributes):Void
+	{
+		if (__frameConfigured)
+		{
+			return;
+		}
+
+		__frameRate = __resolveFrameRate(attributes);
+		__applyFrameConfiguration(__resolveFrameProfile(attributes), __resolveFrameOptions(attributes), __resolveVSyncMode(attributes), true);
+	}
+
+	@:noCompletion private function __setFrameRateFromWindow(value:Float):Float
+	{
+		var frameRate = __normalizeFrameRate(value);
+
+		// Setting the frame rate it has, as applications that set it often do, changes nothing
+		if (frameRate == __frameRate && __frameConfigured)
+		{
+			return __frameRate;
+		}
+
+		__frameRate = frameRate;
+		__applyFrameConfiguration(__frameProfile, __frameOptions, __vsyncMode, true);
+		return __frameRate;
+	}
+
+	@:noCompletion private inline function __getFrameRate():Float
+	{
+		return __frameRate;
+	}
+
+	@:noCompletion private inline function __normalizeFrameRate(value:Float):Float
+	{
+		return (value > 10000) ? 10000 : value;
 	}
 }
 

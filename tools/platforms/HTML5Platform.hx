@@ -92,7 +92,8 @@ class HTML5Platform extends PlatformTarget
 
 		for (i in 1...project.windows.length)
 		{
-			defaults.windows.push(defaults.window);
+			// A copy each, as merge() copies each project window into its own default
+			defaults.windows.push(hxp.ObjectTools.copyFields(defaults.window, {}));
 		}
 
 		defaults.merge(project);
@@ -148,6 +149,12 @@ class HTML5Platform extends PlatformTarget
 				ModuleHelper.patchFile(outputFile);
 			}
 
+			// Minify the application alone, before the embedded libraries are added to it
+			if (project.targetFlags.exists("minify") || type == "final")
+			{
+				HTML5Helper.minify(project, targetDirectory + "/bin/" + project.app.file + ".js");
+			}
+
 			if (FileSystem.exists(outputFile))
 			{
 				var context = project.templateContext;
@@ -169,19 +176,6 @@ class HTML5Platform extends PlatformTarget
 
 				System.copyFileTemplate(project.templatePaths, "html5/output.js", outputFile, context);
 			}
-
-			if (project.targetFlags.exists("minify") || type == "final")
-			{
-				HTML5Helper.minify(project, targetDirectory + "/bin/" + project.app.file + ".js");
-			}
-		}
-	}
-
-	public override function clean():Void
-	{
-		if (FileSystem.exists(targetDirectory))
-		{
-			System.removeDirectory(targetDirectory);
 		}
 	}
 
@@ -209,7 +203,7 @@ class HTML5Platform extends PlatformTarget
 		}
 	}
 
-	private function getDisplayHXML():HXML
+	private override function getDisplayHXML():HXML
 	{
 		var path = targetDirectory + "/haxe/" + buildType + ".hxml";
 
@@ -217,7 +211,8 @@ class HTML5Platform extends PlatformTarget
 		// modified more recently than the .hxml, then the .hxml cannot be
 		// considered valid anymore. it may cause errors in editors like vscode.
 		if (FileSystem.exists(path)
-			&& (project.projectFilePath == null || !FileSystem.exists(project.projectFilePath)
+			&& (project.projectFilePath == null
+				|| !FileSystem.exists(project.projectFilePath)
 				|| (FileSystem.stat(path).mtime.getTime() > FileSystem.stat(project.projectFilePath).mtime.getTime())))
 		{
 			return File.getContent(path);
@@ -412,7 +407,7 @@ class HTML5Platform extends PlatformTarget
 
 		var icons = project.icons;
 
-		if (icons.length == 0)
+		if (!IconHelper.hasIcons(icons))
 		{
 			icons = [new Icon(System.findTemplate(project.templatePaths, "default/icon.svg"))];
 		}
@@ -453,6 +448,9 @@ class HTML5Platform extends PlatformTarget
 
 		for (asset in project.assets)
 		{
+			// An asset packed into its library's pack has no file of its own
+			if (asset.targetPath == null) continue;
+
 			var path = Path.combine(destination, asset.targetPath);
 
 			if (asset.type != AssetType.TEMPLATE)
@@ -495,10 +493,13 @@ class HTML5Platform extends PlatformTarget
 						if (embedded) shouldEmbedFont = true;
 					}
 
+					// The template's copy of the path is standardized, and the font's may have the backslashes of an
+					// application path given on Windows, which left the font without its @font-face rule (#2747)
+					var sourcePath = Path.standardize(asset.sourcePath);
 					var embeddedAssets:Array<Dynamic> = cast context.assets;
 					for (embeddedAsset in embeddedAssets)
 					{
-						if (embeddedAsset.type == "font" && embeddedAsset.sourcePath == asset.sourcePath)
+						if (embeddedAsset.type == "font" && Path.standardize(embeddedAsset.sourcePath) == sourcePath)
 						{
 							#if lime
 							var font = Font.fromFile(asset.sourcePath);
@@ -583,17 +584,7 @@ class HTML5Platform extends PlatformTarget
 	{
 		// TODO: Use a custom live reload HTTP server for test/run instead
 
-		var hxml = getDisplayHXML();
-		var dirs = hxml.getClassPaths(true);
-
-		var outputPath = Path.combine(Sys.getCwd(), project.app.path);
-		dirs = dirs.filter(function(dir)
-		{
-			return (!Path.startsWith(dir, outputPath));
-		});
-
-		var command = ProjectHelper.getCurrentCommand();
-		System.watch(command, dirs);
+		super.watch();
 	}
 
 	@ignore public override function install():Void {}

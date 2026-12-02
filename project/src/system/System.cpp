@@ -4,66 +4,15 @@
 #include <wbemidl.h>
 #include <comutil.h>
 #pragma comment(lib, "wbemuuid.lib")
-#include <Windows.h>
+#include <windows.h>
+#include <shellapi.h>
+#include <string>
 #endif
 
 #include <system/System.h>
 
 
 namespace lime {
-
-
-	#ifdef LIME_HASHLINK
-	bool System::_isHL = (hl_nan () != 0);
-	#else
-	bool System::_isHL = false;
-	#endif
-
-
-	void System::GCEnterBlocking () {
-
-		if (!_isHL) {
-
-			gc_enter_blocking ();
-
-		}
-
-	}
-
-
-	void System::GCExitBlocking () {
-
-		if (!_isHL) {
-
-			gc_exit_blocking ();
-
-		}
-
-	}
-
-
-	void System::GCTryEnterBlocking () {
-
-		if (!_isHL) {
-
-			// TODO: Only supported in HXCPP 4.3
-			// gc_try_blocking ();
-
-		}
-
-	}
-
-
-	void System::GCTryExitBlocking () {
-
-		if (!_isHL) {
-
-			// TODO: Only supported in HXCPP 4.3
-			//gc_try_unblocking ();
-
-		}
-
-	}
 
 
 	#if defined (HX_WINDOWS) && !defined (HX_WINRT)
@@ -124,7 +73,7 @@ namespace lime {
 
 		}
 
-		hres = pSvc->ExecQuery (bstr_t ("WQL"), query, WBEM_FLAG_FORWARD_ONLY | WBEM_FLAG_RETURN_IMMEDIATELY, NULL, &pEnumerator);
+		hres = pSvc->ExecQuery (bstr_t (L"WQL"), query, WBEM_FLAG_FORWARD_ONLY | WBEM_FLAG_RETURN_IMMEDIATELY, NULL, &pEnumerator);
 
 		if (FAILED (hres)) {
 
@@ -164,7 +113,7 @@ namespace lime {
 	std::wstring* System::GetDeviceModel () {
 
 		#if defined (HX_WINDOWS) && !defined (HX_WINRT)
-		return GetWMIValue (bstr_t ("SELECT * FROM Win32_ComputerSystemProduct"), L"Version");
+		return GetWMIValue (bstr_t (L"SELECT * FROM Win32_ComputerSystemProduct"), bstr_t (L"Version"));
 		#endif
 
 		return NULL;
@@ -175,7 +124,7 @@ namespace lime {
 	std::wstring* System::GetDeviceVendor () {
 
 		#if defined (HX_WINDOWS) && !defined (HX_WINRT)
-		return GetWMIValue (bstr_t ("SELECT * FROM Win32_ComputerSystemProduct"), L"Vendor");
+		return GetWMIValue (bstr_t (L"SELECT * FROM Win32_ComputerSystemProduct"), bstr_t (L"Vendor"));
 		#endif
 
 		return NULL;
@@ -186,7 +135,7 @@ namespace lime {
 	std::wstring* System::GetPlatformLabel () {
 
 		#if defined (HX_WINDOWS) && !defined (HX_WINRT)
-		return GetWMIValue (bstr_t ("SELECT * FROM Win32_OperatingSystem"), L"Caption");
+		return GetWMIValue (bstr_t (L"SELECT * FROM Win32_OperatingSystem"), bstr_t (L"Caption"));
 		#endif
 
 		return NULL;
@@ -204,7 +153,7 @@ namespace lime {
 	std::wstring* System::GetPlatformVersion () {
 
 		#if defined (HX_WINDOWS) && !defined (HX_WINRT)
-		return GetWMIValue (bstr_t ("SELECT * FROM Win32_OperatingSystem"), L"Version");
+		return GetWMIValue (bstr_t (L"SELECT * FROM Win32_OperatingSystem"), bstr_t (L"Version"));
 		#endif
 
 		return NULL;
@@ -231,6 +180,34 @@ namespace lime {
 
 
 	#if defined (HX_WINDOWS) && !defined (HX_WINRT)
+	// Through the shell, which opens the file or URL with its default application, as cmd's start
+	// does, but without starting cmd, whose console window a windowed application shows for a moment
+	void System::OpenFile (const char* path) {
+
+		if (!path || !*path) return;
+
+		int length = MultiByteToWideChar (CP_UTF8, 0, path, -1, NULL, 0);
+		if (length <= 0) return;
+
+		std::wstring widePath (length, 0);
+		MultiByteToWideChar (CP_UTF8, 0, path, -1, &widePath[0], length);
+
+		// Shell extensions that open some files are COM objects, so COM is initialized as
+		// ShellExecute asks, unless this thread has it already
+		HRESULT result = CoInitializeEx (NULL, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
+		ShellExecuteW (NULL, L"open", widePath.c_str (), NULL, NULL, SW_SHOWNORMAL);
+		if (SUCCEEDED (result)) CoUninitialize ();
+
+	}
+
+
+	void System::OpenURL (const char* url, const char* target) {
+
+		OpenFile (url);
+
+	}
+
+
 	bool System::SetWindowsConsoleMode (int handleType, int mode) {
 
 		HANDLE handle = GetStdHandle ((DWORD)handleType);

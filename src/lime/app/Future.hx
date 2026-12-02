@@ -4,6 +4,15 @@ import lime.system.System;
 import lime.system.ThreadPool;
 import lime.system.WorkOutput;
 import lime.utils.Log;
+#if (lime_threads && !html5)
+#if target.threaded
+import sys.thread.Mutex;
+#elseif cpp
+import cpp.vm.Mutex;
+#else
+import neko.vm.Mutex;
+#end
+#end
 
 /**
 	`Future` is an implementation of Futures and Promises, with the exception that
@@ -40,6 +49,7 @@ import lime.utils.Log;
 @:fileXml('tags="haxe,release"')
 @:noDebug
 #end
+@:access(lime.system.System)
 @:allow(lime.app.Promise) /*@:generic*/ class Future<T>
 {
 	/**
@@ -50,12 +60,12 @@ import lime.utils.Log;
 	/**
 		Whether the `Future` finished with a completion state
 	**/
-	public var isComplete(default, null):Bool;
+	public var isComplete(default, null):Bool = false;
 
 	/**
 		Whether the `Future` finished with an error state
 	**/
-	public var isError(default, null):Bool;
+	public var isError(default, null):Bool = false;
 
 	/**
 		If the `Future` has finished with a completion state, the completion `value`
@@ -65,6 +75,14 @@ import lime.utils.Log;
 	@:noCompletion private var __completeListeners:Array<T->Void>;
 	@:noCompletion private var __errorListeners:Array<Dynamic->Void>;
 	@:noCompletion private var __progressListeners:Array<Int->Int->Void>;
+
+	// Set while an outcome settled on another thread waits for the main thread to call its listeners
+	@:noCompletion private var __listenersPending:Bool = false;
+
+	#if (lime_threads && !html5)
+	// Settles a promise on whichever thread completes or fails it first
+	@:noCompletion private static var __mutex:Mutex = new Mutex();
+	#end
 
 	/**
 		@param work			Optional: a function to compute this future's value.
@@ -81,7 +99,7 @@ import lime.utils.Log;
 				var promise = new Promise<T>();
 				promise.future = this;
 
-				FutureWork.run(work, promise);
+				FutureWork.runSimpleJob(work, promise);
 			}
 			else
 			#end
@@ -101,15 +119,53 @@ import lime.utils.Log;
 	}
 
 	/**
-		Create a new `Future` instance based on complete and (optionally) error and/or progress `Event` instances
+		Create a new `Future` instance based on complete and (optionally) error and/or progress `Event` instances.
+		Every progress update is forwarded until the `Future` completes or fails, and its listeners are
+		then removed from all three events.
 	**/
-	public static function ofEvents<T>(onComplete:Event<T->Void>, onError:Event<Dynamic->Void> = null, onProgress:Event<Int->Int->Void> = null):Future<T>
+	public static function ofEvents<T>(onComplete:{function add(listener:T->Void, ?once:Bool, ?priority:Int):Void; function remove(listener:T->Void):Void;},
+			onError:Event<Dynamic->Void> = null, onProgress:Event<Int->Int->Void> = null):Future<T>
 	{
 		var promise = new Promise<T>();
 
-		onComplete.add(promise.complete, true);
-		if (onError != null) onError.add(promise.error, true);
-		if (onProgress != null) onProgress.add(promise.progress, true);
+		// Cleared once settled, so a listener that can't be removed doesn't keep the
+		// promise alive. On HashLink, a function passed through onComplete's structure
+		// type is wrapped anew on each call, so remove() can't find the one add() got.
+		var pending = promise;
+		var completeListener:T->Void = null;
+		var errorListener:Dynamic->Void = null;
+		var progressListener:Int->Int->Void = null;
+
+		function removeListeners():Void
+		{
+			pending = null;
+			onComplete.remove(completeListener);
+			if (onError != null) onError.remove(errorListener);
+			if (onProgress != null) onProgress.remove(progressListener);
+		}
+
+		completeListener = function(value:T):Void
+		{
+			if (pending == null) return;
+			var promise = pending;
+			removeListeners();
+			promise.complete(value);
+		};
+		errorListener = function(error:Dynamic):Void
+		{
+			if (pending == null) return;
+			var promise = pending;
+			removeListeners();
+			promise.error(error);
+		};
+		progressListener = function(progress:Int, total:Int):Void
+		{
+			if (pending != null) pending.progress(progress, total);
+		};
+
+		onComplete.add(completeListener, true);
+		if (onError != null) onError.add(errorListener, true);
+		if (onProgress != null) onProgress.add(progressListener);
 
 		return promise.future;
 	}
@@ -125,7 +181,8 @@ import lime.utils.Log;
 	{
 		if (listener != null)
 		{
-			if (isComplete)
+			// A listener added while those added before it wait for the main thread waits with them
+			if (isComplete && !__listenersPending)
 			{
 				listener(value);
 			}
@@ -154,7 +211,7 @@ import lime.utils.Log;
 	{
 		if (listener != null)
 		{
-			if (isError)
+			if (isError && !__listenersPending)
 			{
 				listener(error);
 			}
@@ -196,7 +253,13 @@ import lime.utils.Log;
 
 	/**
 		Attempts to block on an asynchronous `Future`, returning when it is completed.
-		@param	waitTime	(Optional) A timeout before this call will stop blocking
+
+		Only work run with `new Future(work, true)` or `Promise.completeAsync()` can
+		be waited for; for other futures this returns at once. A `Promise` completed
+		or failed on another thread is settled as soon as it is, so a thread of the
+		application's own can be waited for by checking `isComplete` and `isError`.
+		@param	waitTime	(Optional) How long to wait at most, in milliseconds. By
+		default, or when negative, this doesn't wait.
 		@return	This current `Future`
 	**/
 	public function ready(waitTime:Int = -1):Future<T>
@@ -208,16 +271,22 @@ import lime.utils.Log;
 		}
 		else
 		{
-			var time = System.getTimer();
+			// Compared as Ints, the times would go wrong where System.getTimer wraps
+			var time = System.__getTimer();
 			var end = time + waitTime;
 
-			while (!isComplete && !isError && time <= end && FutureWork.activeJobs > 0)
+			while (!isComplete && !isError && time <= end && FutureWork.pendingJobs > 0)
 			{
+				// Threaded work only reports back when its pool updates, which the
+				// application's loop can't do while this waits on the main thread
+				FutureWork.update();
+				if (isComplete || isError) break;
+
 				#if sys
 				Sys.sleep(0.01);
 				#end
 
-				time = System.getTimer();
+				time = System.__getTimer();
 			}
 
 			return this;
@@ -229,13 +298,21 @@ import lime.utils.Log;
 
 	/**
 		Attempts to block on an asynchronous `Future`, returning the completion value when it is finished.
-		@param	waitTime	(Optional) A timeout before this call will stop blocking
+		@param	waitTime	(Optional) How long to wait at most, in milliseconds. By
+		default, or when negative, this doesn't wait.
 		@return	The completion value, or `null` if the request timed out or blocking is not possible
 	**/
 	public function result(waitTime:Int = -1):Null<T>
 	{
 		ready(waitTime);
 
+		#if (lime_threads && !html5)
+		// Read under the lock another thread settles it with, so its value is seen with its state
+		__mutex.acquire();
+		var result:Null<T> = isComplete ? value : null;
+		__mutex.release();
+		return result;
+		#else
 		if (isComplete)
 		{
 			return value;
@@ -244,17 +321,29 @@ import lime.utils.Log;
 		{
 			return null;
 		}
+		#end
 	}
 
 	/**
 		Chains two `Future` instances together, passing the result from the first
-		as input for creating/returning a new `Future` instance of a new or the same type
+		as input for creating/returning a new `Future` instance of a new or the same type.
+		If `next` throws, the returned `Future` fails with what it threw.
 	**/
 	public function then<U>(next:T->Future<U>):Future<U>
 	{
 		if (isComplete)
 		{
-			return next(value);
+			try
+			{
+				return next(value);
+			}
+			catch (e:Dynamic)
+			{
+				var future = new Future<U>();
+				future.isError = true;
+				future.error = e;
+				return future;
+			}
 		}
 		else if (isError)
 		{
@@ -272,13 +361,42 @@ import lime.utils.Log;
 
 			onComplete(function(val)
 			{
-				var future = next(val);
+				var future:Future<U>;
+
+				try
+				{
+					future = next(val);
+				}
+				catch (e:Dynamic)
+				{
+					promise.error(e);
+					return;
+				}
+
 				future.onError(promise.error);
 				future.onComplete(promise.complete);
 			});
 
 			return promise.future;
 		}
+	}
+
+	/**
+		Decodes one of Lime's own assets on a background thread where threads are available. The
+		decodes have a pool of their own, so an image or sound doesn't wait behind the application's
+		futures, nor they behind it.
+	**/
+	@:allow(lime.graphics.Image)
+	@:allow(lime.media.AudioBuffer)
+	private static function __decode<T>(work:Void->T):Future<T>
+	{
+		#if (lime_threads && !html5)
+		var promise = new Promise<T>();
+		FutureWork.runSimpleJob(work, promise, true);
+		return promise.future;
+		#else
+		return new Future(work, true);
+		#end
 	}
 
 	/**
@@ -308,7 +426,6 @@ import lime.utils.Log;
 	}
 }
 
-#if (lime_threads && !html5)
 /**
 	The class that handles asynchronous `work` functions passed to `new Future()`.
 **/
@@ -316,29 +433,141 @@ import lime.utils.Log;
 @:fileXml('tags="haxe,release"')
 @:noDebug
 #end
+@:access(lime.system.ThreadPool)
 @:dox(hide) class FutureWork
 {
 	private static var threadPool:ThreadPool;
-	private static var promises:Map<Int, {complete:Dynamic->Dynamic, error:Dynamic->Dynamic}>;
+	// Lime's own decodes, apart from the application's futures
+	private static var decodePool:ThreadPool;
+	// For both pools, as job IDs are unique across pools
+	private static var promises:Map<Int, PromiseCallbacks>;
 
+	/**
+		The number of background threads kept alive for futures made with
+		`useThreads`, even while none has work. 0 by default.
+	**/
 	public static var minThreads(default, set):Int = 0;
+
+	/**
+		The most background threads that futures made with `useThreads` run on
+		at once. 1 by default, so their work runs one job after another.
+	**/
 	public static var maxThreads(default, set):Int = 1;
+
+	/**
+		The number of futures' jobs running on background threads now, leaving
+		out Lime's own image and sound decodes, which have threads of their own.
+	**/
 	public static var activeJobs(get, never):Int;
 
+	/**
+		The number of jobs run that have yet to complete or fail, including
+		those still waiting for a thread.
+	**/
 	@:allow(lime.app.Future)
-	private static function run<T>(work:Void->T, promise:Promise<T>):Void
+	private static var pendingJobs:Int = 0;
+
+	@:allow(lime.app.Promise)
+	private static inline function cancelJob(id:Int):Void
+	{
+		if ((threadPool == null || !threadPool.cancelJob(id)) && decodePool != null)
+		{
+			decodePool.cancelJob(id);
+		}
+
+		if (promises.remove(id))
+		{
+			pendingJobs--;
+		}
+	}
+
+	#if (lime_threads && !html5)
+	@:allow(lime.app.Future)
+	private static function runSimpleJob<T>(work:Void->T, promise:Promise<T>, decode:Bool = false):Void
+	{
+		var callbacks:PromiseCallbacks = {complete: promise.complete, error: promise.error, progress: promise.progress};
+
+		if (decode)
+		{
+			if (decodePool == null)
+			{
+				decodePool = new ThreadPool(0, 2, MULTI_THREADED);
+				decodePool.onComplete.add(function(result) settle(decodePool, true, result));
+				decodePool.onError.add(function(error) settle(decodePool, false, error));
+			}
+
+			startJob(decodePool, threadPool_doWork, callbacks, work, MULTI_THREADED);
+		}
+		else
+		{
+			run(threadPool_doWork, callbacks, work, MULTI_THREADED);
+		}
+	}
+	#end
+
+	/**
+		Updates the pool on the main thread, reporting what its jobs have sent.
+	**/
+	@:allow(lime.app.Future)
+	private static function update():Void
+	{
+		if (!ThreadPool.isMainThread()) return;
+
+		if (threadPool != null)
+		{
+			threadPool.__update(0);
+		}
+
+		if (decodePool != null)
+		{
+			decodePool.__update(0);
+		}
+	}
+
+	@:allow(lime.app.Promise)
+	private static function run(work:WorkFunction<State->WorkOutput->Void>, promise:PromiseCallbacks, state:State, mode:ThreadMode):Int
 	{
 		if (threadPool == null)
 		{
 			threadPool = new ThreadPool(minThreads, maxThreads, MULTI_THREADED);
 			threadPool.onComplete.add(threadPool_onComplete);
 			threadPool.onError.add(threadPool_onError);
+			threadPool.onProgress.add(threadPool_onProgress);
+		}
 
+		return startJob(threadPool, work, promise, state, mode);
+	}
+
+	private static function startJob(pool:ThreadPool, work:WorkFunction<State->WorkOutput->Void>, promise:PromiseCallbacks, state:State,
+			mode:ThreadMode):Int
+	{
+		if (promises == null)
+		{
 			promises = new Map();
 		}
 
-		var jobID:Int = threadPool.run(threadPool_doWork, work);
-		promises[jobID] = {complete: promise.complete, error: promise.error};
+		var jobID:Int = pool.run(work, state, mode);
+		promises[jobID] = promise;
+		pendingJobs++;
+		return jobID;
+	}
+
+	private static function settle(pool:ThreadPool, complete:Bool, value:Dynamic):Void
+	{
+		var promise = promises[pool.activeJob.id];
+		if (promise == null) return;
+
+		promises.remove(pool.activeJob.id);
+		pendingJobs--;
+
+		if (complete)
+		{
+			promise.complete(value);
+		}
+		else
+		{
+			promise.error(value);
+		}
 	}
 
 	// Event Handlers
@@ -356,16 +585,21 @@ import lime.utils.Log;
 
 	private static function threadPool_onComplete(result:Dynamic):Void
 	{
-		var promise = promises[threadPool.activeJob.id];
-		promises.remove(threadPool.activeJob.id);
-		promise.complete(result);
+		settle(threadPool, true, result);
 	}
 
 	private static function threadPool_onError(error:Dynamic):Void
 	{
-		var promise = promises[threadPool.activeJob.id];
-		promises.remove(threadPool.activeJob.id);
-		promise.error(error);
+		settle(threadPool, false, error);
+	}
+
+	private static function threadPool_onProgress(progress:{progress:Int, total:Int}):Void
+	{
+		// ThreadPool doesn't enforce types, so check manually
+		if (Type.typeof(progress) == TObject && Type.typeof(progress.progress) == TInt && Type.typeof(progress.total) == TInt)
+		{
+			promises[threadPool.activeJob.id].progress(progress.progress, progress.total);
+		}
 	}
 
 	// Getters & Setters
@@ -392,4 +626,14 @@ import lime.utils.Log;
 		return threadPool != null ? threadPool.activeJobs : 0;
 	}
 }
-#end
+
+/**
+	The functions that resolve a `Promise`. `Promise` is `@:generic`, so it passes
+	these rather than itself, whose type outside it is a different class.
+**/
+private typedef PromiseCallbacks =
+{
+	var complete:Dynamic->Dynamic;
+	var error:Dynamic->Dynamic;
+	var progress:Int->Int->Dynamic;
+}

@@ -1,5 +1,7 @@
 package lime.graphics;
 
+import lime.app.VSyncMode;
+
 /**
 	Additional options possible for a render context
 **/
@@ -34,7 +36,10 @@ typedef RenderContextAttributes =
 
 	#if html5
 	/**
-		Whether to preserve the `HTMLCanvas`'s image data after rendering
+		Whether to preserve the `HTMLCanvas`'s image data after rendering, so `readPixels()` and
+		`toDataURL()` can read what was drawn, at some cost to performance. Set it for the main window
+		with `<window preserve-drawing-buffer="true" />` in project.xml, or the `preserveDrawingBuffer`
+		option of `lime.embed()`.
 	**/
 	@:optional var preserveDrawingBuffer:Bool;
 	#end
@@ -52,7 +57,15 @@ typedef RenderContextAttributes =
 	@:optional var version:String;
 
 	/**
-		Whether vertical-sync (VSync) is enabled
+		Whether vertical-sync (VSync) is enabled.
+		This is the legacy boolean form; when both are provided,
+		`vsyncMode` takes precedence.
 	**/
 	@:optional var vsync:Bool;
+
+	/**
+		The requested vertical-sync behavior for this context.
+		This supersedes the legacy `vsync` boolean when both are set.
+	**/
+	@:optional var vsyncMode:VSyncMode;
 }

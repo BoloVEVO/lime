@@ -12,7 +12,10 @@ namespace lime {
 	enum ApplicationEventType {
 
 		UPDATE,
-		EXIT
+		EXIT,
+		IDLE,
+		// Timers are due, between two updates
+		TIMER
 
 	};
 
