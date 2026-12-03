@@ -13,7 +13,6 @@ namespace lime {
 	static int id_timestamp;
 	static int id_type;
 	static int id_windowID;
-	static double id_timestamp;
 	static bool init = false;
 
 
@@ -66,7 +65,7 @@ namespace lime {
 				eventObject->type = event->type;
 				eventObject->windowID = event->windowID;
 				eventObject->timestamp = event->timestamp;
-				
+
 			}
 
 			KeyEvent::callback->Call ();

@@ -563,11 +563,6 @@ class NativeWindow
 		return true;
 	}
 
-	public function getLimitFramerate():Bool
-	{
-		return limitFramerate;
-	}
-
 	public function getMouseLock():Bool
 	{
 		if (handle != null)
@@ -1043,17 +1038,6 @@ class NativeWindow
 		return frameRate;
 	}
 
-	public function setLimitFramerate(value:Bool):Bool
-	{
-		if (handle != null){
-			#if (!macro && lime_cffi)
-			NativeCFFI.lime_application_limit_frame_rate(parent.application.__backend.handle, value);
-			#end
-		}
-
-		return limitFramerate = value;
-	}
-
 	public function setFullscreen(value:Bool):Bool
 	{
 		if (handle != null)
@@ -1228,17 +1212,6 @@ class NativeWindow
 		return value;
 	}
 
-	public function setVSync(value:Bool):Bool
-	{
-		if (handle != null)
-		{
-			#if (!macro && lime_cffi)
-			return NativeCFFI.lime_window_set_vsync(handle, value);
-			#end
-		}
-
-		return value;
-	}
 
 	public function warpMouse(x:Int, y:Int):Void
 	{

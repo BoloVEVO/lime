@@ -914,15 +914,6 @@ namespace lime {
 
 
 	double System::GetTimer () {
-		uint64_t ticks = SDL_GetPerformanceCounter()-SDLApplication::getStartTime();
-		uint64_t frequency = SDL_GetPerformanceFrequency();
-		double seconds = (double)ticks / (double)frequency;
-		
-		return seconds*1000;
-	}
-
-
-	long System::GetTicks () {
 
 		// SDL_GetTicks is 32-bit and wraps after 49.7 days
 		#if SDL_VERSION_ATLEAST(2, 0, 18)
@@ -1161,7 +1152,7 @@ namespace lime {
 		#endif
 
 	}
-	
+
 
 	bool System::SetAllowScreenTimeout (bool allow) {
 

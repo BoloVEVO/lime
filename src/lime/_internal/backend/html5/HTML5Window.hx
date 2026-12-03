@@ -604,11 +604,6 @@ class HTML5Window
 		return minimizeOnFocusLoss;
 	}
 
-	public function getLimitFramerate():Bool
-	{
-		return false;
-	}
-
 	public function getMouseLock():Bool
 	{
 		return parent.element != null && (untyped Browser.document.pointerLockElement) == parent.element;
@@ -1748,11 +1743,6 @@ class HTML5Window
 		return value;
 	}
 
-	public function setLimitFramerate(value:Bool):Bool
-	{
-		return false;
-	}
-
 	public function setFullscreen(value:Bool):Bool
 	{
 		if (value)
@@ -2065,11 +2055,6 @@ class HTML5Window
 		}
 
 		return value;
-	}
-
-	public function setVSync(value:Bool):Bool
-	{
-		return false;
 	}
 
 	public function setVisible(value:Bool):Bool

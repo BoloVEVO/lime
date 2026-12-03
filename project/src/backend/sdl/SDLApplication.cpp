@@ -13,9 +13,6 @@
 #include <net/LocalSocket.h>
 #include <system/Geolocation.h>
 #include <system/System.h>
-#include <thread>
-#include <chrono>
-#include <iostream>
 
 #ifdef HX_MACOS
 #include <CoreFoundation/CoreFoundation.h>
@@ -72,8 +69,10 @@ namespace lime
 	static SDL_atomic_t s_inBackground;
 	static inline bool InBackground() { return SDL_AtomicGet(&s_inBackground) != 0; }
 
-	uint64_t lastUpdateEvent;
-	uint64_t lastScheduledTicks;
+	static SDL_atomic_t s_waitEventBlocking;
+	// Set during a swap, which a window message can arrive in, apart from the event wait's flag,
+	// which the swap sets too, so a message then draws no frame inside the current one (#2619)
+	static SDL_atomic_t s_swapInProgress;
 
 	// Swaps made by every window, counted on the main thread
 	static unsigned int s_contextFlips = 0;
@@ -2474,12 +2473,10 @@ namespace lime
 				break;
 			}
 
-
 			keyEvent.keyCode = event->key.keysym.sym;
 			keyEvent.modifier = event->key.keysym.mod;
 			keyEvent.timestamp = event->common.timestamp;
 			keyEvent.windowID = event->key.windowID;
-			keyEvent.timestamp = event->key.timestamp;
 
 			if (keyEvent.type == KEY_DOWN)
 			{

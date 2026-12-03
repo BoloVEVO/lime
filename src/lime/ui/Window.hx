@@ -443,7 +443,6 @@ class Window
 	**/
 	public var alwaysOnTop(get, set):Bool;
 	public var visible(get, set):Bool;
-	public var vsync(get, set):Bool;
 	public var width(get, set):Int;
 	public var x(get, set):Int;
 	public var y(get, set):Int;
@@ -536,7 +535,6 @@ class Window
 
 		__fullscreen = false;
 		__scale = 1;
-		__vsync = ((__attributes.context != null && Reflect.hasField(__attributes.context, "vsync")) ? __attributes.context.vsync : false);
 		__x = 0;
 		__y = 0;
 		__title = Reflect.hasField(__attributes, "title") ? __attributes.title : "";
@@ -3433,16 +3431,6 @@ class Window
 	{
 		__hidden = !__backend.setVisible(value);
 		return !__hidden;
-	}
-
-	@:noCompletion private inline function get_vsync():Bool
-	{
-		return __vsync;
-	}
-
-	@:noCompletion private inline function set_vsync(value:Bool):Bool
-	{
-		return __vsync = __backend.setVSync(value);
 	}
 
 	@:noCompletion private inline function get_width():Int

@@ -666,11 +666,6 @@ class FlashWindow
 		return value;
 	}
 
-	public function setLimitFramerate(value:Bool):Bool
-	{
-		return false;
-	}
-
 	public function setFullscreen(value:Bool):Bool
 	{
 		parent.stage.displayState = (value ? FULL_SCREEN_INTERACTIVE : NORMAL);
@@ -748,11 +743,6 @@ class FlashWindow
 	public function setTitle(value:String):String
 	{
 		return value;
-	}
-
-	public function setVSync(value:Bool):Bool
-	{
-		return false;
 	}
 
 	public function setVisible(value:Bool):Bool

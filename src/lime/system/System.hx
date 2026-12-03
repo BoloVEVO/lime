@@ -442,7 +442,7 @@ class System
 		This is a 32-bit count, so it wraps around to negative values after
 		2^31 milliseconds (24.8 days). `haxe.Timer.stamp()` keeps counting.
 	**/
-	public static function getTimer():Float
+	public static function getTimer():Int
 	{
 		#if (flash || (js && !nodejs) || electron)
 		return Std.int(__getTimer());
@@ -452,10 +452,6 @@ class System
 		var time = __getTimer() % 4294967296.0;
 		return Std.int(time < 2147483648.0 ? time : time - 4294967296.0);
 		#end
-
-		lastTimer = timer;
-
-		return timer;
 	}
 
 	#if (!lime_doc_gen || lime_cffi)
