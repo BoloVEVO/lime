@@ -8,14 +8,14 @@ namespace lime {
 	ValuePointer* ApplicationEvent::callback = 0;
 	ValuePointer* ApplicationEvent::eventObject = 0;
 
-	static double id_deltaTime;
+	static int id_deltaTime;
 	static int id_type;
 	static bool init = false;
 
 
 	ApplicationEvent::ApplicationEvent () {
 
-		deltaTime = 0.0;
+		deltaTime = 0;
 		type = UPDATE;
 
 	}
@@ -37,7 +37,7 @@ namespace lime {
 
 				value object = (value)ApplicationEvent::eventObject->Get ();
 
-				alloc_field (object, id_deltaTime, alloc_float (event->deltaTime));
+				alloc_field (object, id_deltaTime, alloc_int (event->deltaTime));
 				alloc_field (object, id_type, alloc_int (event->type));
 
 			} else {
@@ -58,7 +58,7 @@ namespace lime {
 				if (ApplicationEvent::eventObject->IsCFFIValue ()) {
 
 					value object = (value)ApplicationEvent::eventObject->Get ();
-					event->deltaTime = (int)val_number (val_field (object, id_deltaTime));
+					event->deltaTime = val_int (val_field (object, id_deltaTime));
 
 				} else {
 

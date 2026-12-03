@@ -115,7 +115,7 @@ class Application extends Module
 		is dispatched before that frame's update, however long frames or listeners
 		take, so an update always follows the input that came before it.
 	**/
-	public var onUpdate = new Event<Float->Void>();
+	public var onUpdate = new Event<Int->Void>();
 
 	/**
 		Dispatched when a new window has been created by this application
@@ -648,7 +648,7 @@ class Application extends Module
 		Called when an update event is fired on the primary window
 		@param	deltaTime	The amount of time in milliseconds that has elapsed since the last update
 	**/
-	public function update(deltaTime:Float):Void {}
+	public function update(deltaTime:Int):Void {}
 
 	@:noCompletion private function __addWindow(window:Window):Void
 	{

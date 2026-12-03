@@ -251,7 +251,7 @@ class BackgroundWorker
 		// #end
 	}
 
-	@:noCompletion private function __update(deltaTime:Float):Void
+	@:noCompletion private function __update(deltaTime:Int):Void
 	{
 		#if (cpp || neko || (haxe4 && hl))
 		// Every message that has arrived is heard this frame, unless hearing them takes longer than

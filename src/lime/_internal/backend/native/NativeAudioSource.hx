@@ -78,6 +78,9 @@ class NativeAudioSource
 	private static var contextGeneration:Int = 0;
 
 	private var handleGeneration:Int = 0;
+	#if lime_openalsoft
+	private var hasSourceLatency:Bool = false;
+	#end
 	// As set, for a source whose OpenAL source is made again
 	private var gain:Float = 1;
 	private var pitch:Float = 1;
@@ -95,7 +98,7 @@ class NativeAudioSource
 	private var playing:Bool;
 	// A time set while the source isn't playing: OpenAL reports a rewound source's offset as 0 until it plays,
 	// so play() would otherwise start from the beginning
-	private var pendingTime:Int = -1;
+	private var pendingTime:Float = -1;
 	// A stream paused by pause() and not sought since, which play() resumes as it is
 	private var resumable:Bool = false;
 
@@ -109,17 +112,17 @@ class NativeAudioSource
 	private var readBuffer:Bytes;
 	private var recoveryCompleted:Bool;
 	private var recoveryGain:Float;
-	private var recoveryLength:Null<Int>;
+	private var recoveryLength:Null<Float>;
 	private var recoveryLoops:Int;
 	private var recoveryPending:Bool;
 	private var recoveryPitch:Float;
 	private var recoveryPlaying:Bool;
 	private var recoveryPosition:Vector4;
-	private var recoveryTime:Int;
+	private var recoveryTime:Float;
 	private var sdlSoundStream:CFFIPointer;
 	// The native stream reads from these bytes, which the buffer drops when disposed
 	private var sdlSoundStreamBytes:Bytes;
-	private var samples:Int;
+	private var samples:Float;
 	private var stream:Bool;
 	// Whether the stream decodes with SDL_sound, chosen when it opens: the buffer can be disposed of while it plays
 	private var streamSDLSound:Bool;
@@ -425,7 +428,7 @@ class NativeAudioSource
 				if (parent.buffer.__srcSDLSoundDuration > 0)
 				{
 					dataLength = Std.int(Math.ceil(parent.buffer.__srcSDLSoundDuration * streamByteRate / 1000));
-					dataLength = alignStreamRequestLength(dataLength);
+					dataLength = alignStreamRequestLength(Std.int(dataLength));
 				}
 				else
 				{
@@ -456,7 +459,7 @@ class NativeAudioSource
 			if (openVorbisStream())
 			{
 				stream = true;
-				dataLength = Std.int(Int64.toInt(vorbisStream.pcmTotal()) * parent.buffer.channels * (parent.buffer.bitsPerSample / 8));
+				dataLength = Std.parseFloat(Int64.toStr(vorbisStream.pcmTotal())) * parent.buffer.channels * (parent.buffer.bitsPerSample / 8);
 
 				buffers = new Array();
 				bufferTimeBlocks = new Array();
@@ -507,6 +510,7 @@ class NativeAudioSource
 		}
 
 		#if lime_openalsoft
+		hasSourceLatency = handle != null && AL.isExtensionPresent("AL_SOFT_source_latency");
 		if (hasDirectChannelsExt == null)
 		{
 			hasDirectChannelsExt = AL.isExtensionPresent("AL_SOFT_direct_channels")
@@ -522,7 +526,7 @@ class NativeAudioSource
 
 		if (dataLength > 0)
 		{
-			samples = Std.int((dataLength * 8.0) / (parent.buffer.channels * parent.buffer.bitsPerSample));
+			samples = (dataLength * 8.0) / (parent.buffer.channels * parent.buffer.bitsPerSample);
 		}
 		else
 		{
@@ -823,13 +827,15 @@ class NativeAudioSource
 		return false;
 	}
 
-	private function resetSDLSoundStream(time:Int):Bool
+	private function resetSDLSoundStream(time:Float):Bool
 	{
 		#if (!macro && lime_cffi && lime_sdl_sound)
 		if (time < 0)
 		{
 			time = 0;
 		}
+		// SDL_sound seeks in whole milliseconds; track the position actually requested.
+		time = Std.int(time);
 
 		if (sdlSoundDownloading)
 		{
@@ -843,7 +849,7 @@ class NativeAudioSource
 				if (time > reached) time = reached;
 				if (time <= 0) return true;
 
-				if (NativeCFFI.lime_sdl_sound_stream_seek(sdlSoundStream, time))
+				if (NativeCFFI.lime_sdl_sound_stream_seek(sdlSoundStream, Std.int(time)))
 				{
 					streamExhausted = false;
 					streamPosition = time / 1000;
@@ -873,7 +879,7 @@ class NativeAudioSource
 			return openSDLSoundStream();
 		}
 
-		if (streamCanSeek && NativeCFFI.lime_sdl_sound_stream_seek(sdlSoundStream, time))
+		if (streamCanSeek && NativeCFFI.lime_sdl_sound_stream_seek(sdlSoundStream, Std.int(time)))
 		{
 			streamExhausted = false;
 			streamPosition = time / 1000;
@@ -884,7 +890,7 @@ class NativeAudioSource
 		return false;
 	}
 
-	private function resetVorbisStream(time:Int):Bool
+	private function resetVorbisStream(time:Float):Bool
 	{
 		#if lime_vorbis
 		if (time < 0)
@@ -941,16 +947,16 @@ class NativeAudioSource
 		return length - (length % frameSize);
 	}
 
-	private function getStreamBytePosition(useSDLSound:Bool, vorbisFile:VorbisFile):Int
+	private function getStreamBytePosition(useSDLSound:Bool, vorbisFile:VorbisFile):Float
 	{
 		if (useSDLSound)
 		{
-			return Std.int(streamPosition * streamByteRate);
+			return Math.ffloor(streamPosition * streamByteRate);
 		}
 
 		#if lime_vorbis
 		// libvorbis counts frames, and the stream's length is in bytes (#2533)
-		return (vorbisFile != null) ? Std.int(Int64.toInt(vorbisFile.pcmTell()) * parent.buffer.channels * (parent.buffer.bitsPerSample / 8)) : 0;
+		return (vorbisFile != null) ? Std.parseFloat(Int64.toStr(vorbisFile.pcmTell())) * parent.buffer.channels * (parent.buffer.bitsPerSample / 8) : 0;
 		#else
 		return 0;
 		#end
@@ -1114,7 +1120,7 @@ class NativeAudioSource
 		}
 
 		timer.stop();
-		var timeRemaining = Std.int((getLength() - getCurrentTime()) / getPitch());
+		var timeRemaining = Math.ceil((getLength() - getCurrentTime()) / getPitch());
 		timer = new Timer(timeRemaining > 0 ? timeRemaining : 1);
 		timer.run = timer_onRun;
 	}
@@ -1371,7 +1377,7 @@ class NativeAudioSource
 		var useSDLSound = streamSDLSound;
 		var hasKnownStreamLength = (dataLength > 0);
 		var vorbisFile = null;
-		var position = 0;
+		var position:Float = 0;
 
 		if (!useSDLSound)
 		{
@@ -1427,7 +1433,7 @@ class NativeAudioSource
 				}
 			}
 
-			var requestLength = hasKnownStreamLength ? (dataLength - position) : STREAM_BUFFER_SIZE;
+			var requestLength = Std.int(hasKnownStreamLength ? Math.min(dataLength - position, STREAM_BUFFER_SIZE) : STREAM_BUFFER_SIZE);
 
 			if (requestLength > STREAM_BUFFER_SIZE)
 			{
@@ -1657,7 +1663,7 @@ class NativeAudioSource
 				#if lime_vorbis
 				if (!streamSDLSound && vorbisStream != null) end = vorbisStream.timeTell();
 				#end
-				length = Std.int(end * 1000) - parent.offset;
+				length = end * 1000.0 - parent.offset;
 				if (length < 0)
 				{
 					length = 0;
@@ -1689,7 +1695,7 @@ class NativeAudioSource
 			&& Timer.stamp() - waitStart < 1
 			&& AL.__getSourceInt(handle, AL.SOURCE_STATE) == AL.PLAYING)
 		{
-			var remaining = Std.int((getLength() - getCurrentTime()) / getPitch());
+			var remaining = Math.ceil((getLength() - getCurrentTime()) / getPitch());
 
 			if (timer != null) timer.stop();
 			timer = new Timer(remaining > 5 ? remaining : 5);
@@ -1724,7 +1730,7 @@ class NativeAudioSource
 		return time;
 	}
 
-	private function __getCurrentTime():Int
+	private function __getCurrentTime():Float
 	{
 		if (completed)
 		{
@@ -1752,7 +1758,19 @@ class NativeAudioSource
 				var head = STREAM_NUM_BUFFERS - queuedBufferCount;
 				if (head < 0) head = 0;
 				if (head >= STREAM_NUM_BUFFERS) head = STREAM_NUM_BUFFERS - 1;
-				var time = (Std.int(bufferTimeBlocks[head] * 1000) + Std.int(AL.getSourcef(handle, AL.SEC_OFFSET) * 1000)) - parent.offset;
+				var offset:Float;
+				#if lime_openalsoft
+				if (hasSourceLatency)
+				{
+					var values = AL.getSourcedvSOFT(handle, AL.SEC_OFFSET_LATENCY_SOFT, 2);
+					offset = values != null && values.length >= 2 ? values[0] : AL.getSourcef(handle, AL.SEC_OFFSET);
+				}
+				else
+				#end
+				{
+					offset = AL.__getSourceInt(handle, AL.SAMPLE_OFFSET) / parent.buffer.sampleRate;
+				}
+				var time = (bufferTimeBlocks[head] + offset) * 1000.0 - parent.offset;
 				if (time < 0) return 0;
 				return time;
 			}
@@ -1762,11 +1780,21 @@ class NativeAudioSource
 				// marks it completed; it has played to the end
 				if (playing && AL.__getSourceInt(handle, AL.SOURCE_STATE) == AL.STOPPED) return getLength();
 
-				// In frames, which every OpenAL counts alike, where MojoAL counts byte offsets in the 32-bit floats it
-				// mixes in rather than the sound's own format, so a 16-bit sound read as twice as far as it was (#2756).
-				// Not AL.SEC_OFFSET, which MojoAL gives in whole seconds
-				var frames = AL.__getSourceInt(handle, AL.SAMPLE_OFFSET);
-				var time = Std.int(frames * 1000.0 / parent.buffer.sampleRate) - parent.offset;
+				// The double offset preserves the mixer's fractional position. Without the extension, use sample
+				// frames: MojoAL counts byte offsets in its converted format rather than the sound's own (#2756).
+				var offset:Float;
+				#if lime_openalsoft
+				if (hasSourceLatency)
+				{
+					var values = AL.getSourcedvSOFT(handle, AL.SEC_OFFSET_LATENCY_SOFT, 2);
+					offset = values != null && values.length >= 2 ? values[0] : AL.__getSourceInt(handle, AL.SAMPLE_OFFSET) / parent.buffer.sampleRate;
+				}
+				else
+				#end
+				{
+					offset = AL.__getSourceInt(handle, AL.SAMPLE_OFFSET) / parent.buffer.sampleRate;
+				}
+				var time = offset * 1000.0 - parent.offset;
 
 				if (time < 0) return 0;
 				return time;
@@ -1795,7 +1823,7 @@ class NativeAudioSource
 		return value;
 	}
 
-	private function __setCurrentTime(value:Int):Int
+	private function __setCurrentTime(value:Float):Float
 	{
 		// `setCurrentTime()` has side effects and is never safe to skip.
 		/* if (value == getCurrentTime())
@@ -1869,7 +1897,7 @@ class NativeAudioSource
 
 				// In frames, as the time is read (#2756)
 				AL.sourcei(handle, AL.SAMPLE_OFFSET, Std.int(secondOffset * parent.buffer.sampleRate));
-				pendingTime = playing ? -1 : Std.int(secondOffset * 1000) - parent.offset;
+				pendingTime = playing ? -1 : secondOffset * 1000.0 - parent.offset;
 				if (playing) startSource();
 			}
 		}
@@ -1883,7 +1911,7 @@ class NativeAudioSource
 	}
 
 	// Times the end of a playing source from value, its current time
-	private function scheduleCompletion(value:Int):Void
+	private function scheduleCompletion(value:Float):Void
 	{
 		if (timer != null)
 		{
@@ -1891,7 +1919,7 @@ class NativeAudioSource
 		}
 
 		var totalLength = getLength();
-		var timeRemaining = Std.int((totalLength - value) / getPitch());
+		var timeRemaining = Math.ceil((totalLength - value) / getPitch());
 
 		if (timeRemaining > 0 && !shouldLoopStreamInline())
 		{
@@ -1949,14 +1977,14 @@ class NativeAudioSource
 	}
 
 	// The time from the offset to the end of the sound's data, or 0 or less where a stream's isn't known
-	private function getDataLength():Int
+	private function getDataLength():Float
 	{
 		if (stream && streamSDLSound && parent.buffer.__srcSDLSoundDuration > 0)
 		{
 			return parent.buffer.__srcSDLSoundDuration - parent.offset;
 		}
 
-		return Std.int(samples / parent.buffer.sampleRate * 1000) - parent.offset;
+		return samples / parent.buffer.sampleRate * 1000.0 - parent.offset;
 	}
 
 	// Whether the source ends where its data does, so OpenAL stops it, rather than at a length set shorter, where it
@@ -1972,14 +2000,14 @@ class NativeAudioSource
 		return end > 0 && length >= end;
 	}
 
-	public function setLength(value:Int):Int
+	public function setLength(value:Float):Float
 	{
 		lockAll();
 
 		if (playing && length != value)
 		{
 			length = value;
-			startCompletionTimer(Std.int((value - __getCurrentTime()) / getPitch()));
+			startCompletionTimer(Math.ceil((value - __getCurrentTime()) / getPitch()));
 		}
 
 		length = value;
@@ -2048,7 +2076,7 @@ class NativeAudioSource
 
 		if (playing && value != getPitch())
 		{
-			startCompletionTimer(Std.int((getLength() - __getCurrentTime()) / value));
+			startCompletionTimer(Math.ceil((getLength() - __getCurrentTime()) / value));
 		}
 
 		if (handle != null)
