@@ -1833,6 +1833,19 @@ namespace lime {
 
 	}
 
+	double lime_application_get_time (value application) {
+
+		Application* app = (Application*)val_data (application);
+		return app->GetCurrentTimeMs ();
+
+	}
+
+	HL_PRIM double HL_NAME(hl_application_get_time) (HL_CFFIPointer* application) {
+
+		Application* app = (Application*)application->ptr;
+		return app->GetCurrentTimeMs ();
+
+	}
 
 	void lime_application_request_frame (value application) {
 
@@ -16033,6 +16046,7 @@ namespace lime {
 	DEFINE_PRIME1v (lime_application_init);
 	DEFINE_PRIME1 (lime_application_quit);
 	DEFINE_PRIME1 (lime_application_get_frame_delta_time);
+	DEFINE_PRIME1 (lime_application_get_time);
 	DEFINE_PRIME1v (lime_application_request_frame);
 	DEFINE_PRIME2v (lime_application_request_timer);
 	DEFINE_PRIME2v (lime_application_set_idle_events);
@@ -16469,6 +16483,7 @@ namespace lime {
 	DEFINE_HL_PRIM (_VOID, hl_application_init, _TCFFIPOINTER);
 	DEFINE_HL_PRIM (_I32, hl_application_quit, _TCFFIPOINTER);
 	DEFINE_HL_PRIM (_F64, hl_application_get_frame_delta_time, _TCFFIPOINTER);
+	DEFINE_HL_PRIM (_F64, hl_application_get_time, _TCFFIPOINTER);
 	DEFINE_HL_PRIM (_VOID, hl_application_request_frame, _TCFFIPOINTER);
 	DEFINE_HL_PRIM (_VOID, hl_application_request_timer, _TCFFIPOINTER _F64);
 	DEFINE_HL_PRIM (_VOID, hl_application_set_idle_events, _TCFFIPOINTER _BOOL);

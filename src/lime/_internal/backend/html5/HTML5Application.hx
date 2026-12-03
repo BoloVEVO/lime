@@ -472,6 +472,11 @@ class HTML5Application
 
 	public function exit():Void {}
 
+	public function getCurrentTime():Float
+	{
+		return Browser.window.performance.now();
+	}
+
 	public function getDeviceOrientation():Orientation
 	{
 		if (Browser.window.screen.orientation != null)

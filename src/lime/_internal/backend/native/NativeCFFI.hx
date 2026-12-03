@@ -69,6 +69,8 @@ class NativeCFFI
 
 	@:cffi private static function lime_application_get_frame_delta_time(handle:Dynamic):Float;
 
+	@:cffi private static function lime_application_get_time(handle:Dynamic):Float;
+
 	@:cffi private static function lime_application_request_frame(handle:Dynamic):Void;
 
 	@:cffi private static function lime_application_request_timer(handle:Dynamic, milliseconds:Float):Void;
@@ -1135,6 +1137,7 @@ class NativeCFFI
 	private static var lime_application_quit = new cpp.Callable<cpp.Object->Int>(cpp.Prime._loadPrime("lime", "lime_application_quit", "oi", false));
 	private static var lime_application_get_frame_delta_time = new cpp.Callable<cpp.Object->Float>(cpp.Prime._loadPrime("lime",
 		"lime_application_get_frame_delta_time", "od", false));
+	private static var lime_application_get_time = new cpp.Callable<cpp.Object->Float>(cpp.Prime._loadPrime("lime", "lime_application_get_time", "od", false));
 	private static var lime_application_request_frame = new cpp.Callable<cpp.Object->cpp.Void>(cpp.Prime._loadPrime("lime",
 		"lime_application_request_frame", "ov", false));
 	private static var lime_application_request_timer = new cpp.Callable<cpp.Object->Float->cpp.Void>(cpp.Prime._loadPrime("lime",
@@ -1976,6 +1979,7 @@ class NativeCFFI
 	private static var lime_application_init = CFFI.load("lime", "lime_application_init", 1);
 	private static var lime_application_quit = CFFI.load("lime", "lime_application_quit", 1);
 	private static var lime_application_get_frame_delta_time = CFFI.load("lime", "lime_application_get_frame_delta_time", 1);
+	private static var lime_application_get_time = CFFI.load("lime", "lime_application_get_time", 1);
 	private static var lime_application_request_frame = CFFI.load("lime", "lime_application_request_frame", 1);
 	private static var lime_application_request_timer = CFFI.load("lime", "lime_application_request_timer", 2);
 	private static var lime_application_set_idle_events = CFFI.load("lime", "lime_application_set_idle_events", 2);
@@ -2466,6 +2470,11 @@ class NativeCFFI
 	}
 
 	@:hlNative("lime", "hl_application_get_frame_delta_time") private static function lime_application_get_frame_delta_time(handle:CFFIPointer):Float
+	{
+		return 0;
+	}
+
+	@:hlNative("lime", "hl_application_get_time") private static function lime_application_get_time(handle:CFFIPointer):Float
 	{
 		return 0;
 	}

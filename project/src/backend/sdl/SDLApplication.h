@@ -38,6 +38,7 @@ namespace lime {
 
 			virtual int Exec ();
 			virtual double GetFrameDeltaTime ();
+			virtual double GetCurrentTimeMs ();
 			virtual void Init ();
 			virtual int Quit ();
 			virtual void RequestFrame ();
@@ -86,7 +87,6 @@ namespace lime {
 			void DispatchIdle (double remaining);
 			void DispatchTimers ();
 			void DispatchToEachWindow (int type);
-			double GetCurrentTimeMs () const;
 			double GetDisplayRefreshRate () const;
 			Uint32 GetSleepGuardMs () const;
 			void HandleEvent (SDL_Event* event);

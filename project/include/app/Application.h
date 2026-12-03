@@ -19,6 +19,7 @@ namespace lime {
 
 			virtual int Exec () = 0;
 			virtual double GetFrameDeltaTime () { return 0.0; }
+			virtual double GetCurrentTimeMs () { return 0.0; }
 			virtual void Init () = 0;
 			virtual int Quit () = 0;
 			virtual void RequestFrame () {}

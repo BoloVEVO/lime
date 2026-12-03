@@ -48,6 +48,11 @@ class FlashApplication
 	// And each hands over what waits for the main thread
 	public function requestDelivery():Void {}
 
+	public function getCurrentTime():Float
+	{
+		return flash.Lib.getTimer();
+	}
+
 	public function getDeviceOrientation():Orientation
 	{
 		return UNKNOWN;

@@ -292,6 +292,14 @@ class NativeApplication
 		#end
 	}
 
+	public function getCurrentTime():Float
+	{
+		#if (lime_cffi && !macro && !optional_cffi)
+		if (handle != null) return NativeCFFI.lime_application_get_time(handle);
+		#end
+		return haxe.Timer.stamp() * 1000.0;
+	}
+
 	public function getDeviceOrientation():Orientation
 	{
 		#if (!macro && lime_cffi)

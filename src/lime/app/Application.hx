@@ -296,6 +296,24 @@ class Application extends Module
 	}
 
 	/**
+		Reads the application clock in milliseconds. Only differences between
+		readings from the same application and target should be compared.
+
+		On native targets this is the frame scheduler's clock: its resolution
+		follows `frameOptions.timePrecision` when a performance counter is
+		available. HTML5 uses the browser's performance clock; Flash and AIR
+		use their whole-millisecond timer, which can wrap. Where native CFFI
+		is unavailable, the target's Haxe timestamp is used instead.
+
+		Call from the application thread. Changing timer precision can make a
+		reading slightly earlier than the previous one when fractions are dropped.
+	**/
+	public function getCurrentTime():Float
+	{
+		return __backend.getCurrentTime();
+	}
+
+	/**
 		Configure the frame pacing profile, optional pacing overrides,
 		and optional vertical-sync mode at runtime.
 	**/

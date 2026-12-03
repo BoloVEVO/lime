@@ -1114,7 +1114,7 @@ namespace lime
 		return guardMs;
 	}
 
-	double SDLApplication::GetCurrentTimeMs() const
+	double SDLApplication::GetCurrentTimeMs()
 	{
 
 		if (performanceFrequency != 0)
