@@ -5,7 +5,9 @@
 #include "../../graphics/opengl/OpenGL.h"
 #include "../../graphics/opengl/OpenGLBindings.h"
 #include "../../graphics/opengl/OpenGLShareGroups.h"
+#include <graphics/opengl/GLSharedContext.h>
 #include <utils/DataPointer.h>
+#include <mutex>
 #include <string.h>
 #include <vector>
 
@@ -765,6 +767,7 @@ namespace lime {
 
 	SDLWindow::SDLWindow (Application* application, int width, int height, int flags, const char* title, int x, int y, int display) {
 
+		windowThread = SDL_ThreadID ();
 		// Centered on the display asked for, as SDL makes a window it isn't given a position for, and
 		// a fullscreen one fills that display. A position given is on the whole desktop.
 		if (display < 0 || display >= SDL_GetNumVideoDisplays ()) display = 0;
@@ -1764,6 +1767,126 @@ namespace lime {
 			}
 
 		}
+
+	}
+
+
+	#if defined (LIME_OPENGL) && ((defined (HX_WINDOWS) && !defined (HX_WINRT)) || defined (HX_LINUX) || defined (HX_MACOS)) && !defined (RASPBERRYPI)
+	class SDLGLSharedContext : public GLSharedContext {
+
+		public:
+
+			SDLGLSharedContext (SDL_Window* window, SDL_GLContext context)
+				: window (window), context (context), creator (SDL_ThreadID ()), owner (0) {}
+
+			virtual ~SDLGLSharedContext () { Close (); }
+
+			virtual bool MakeCurrent () {
+
+				std::lock_guard<std::mutex> lock (mutex);
+				SDL_threadID thread = SDL_ThreadID ();
+				if (!context || (owner && owner != thread)) return false;
+				if (SDL_GL_MakeCurrent (window, context) != 0) return false;
+				owner = thread;
+				return true;
+
+			}
+
+			virtual bool ReleaseCurrent () {
+
+				std::lock_guard<std::mutex> lock (mutex);
+				if (!owner) return true;
+				if (owner != SDL_ThreadID ()) return false;
+				if (SDL_GL_GetCurrentContext () == context && SDL_GL_MakeCurrent (window, NULL) != 0) return false;
+				owner = 0;
+				return true;
+
+			}
+
+			virtual bool Close () {
+
+				std::lock_guard<std::mutex> lock (mutex);
+				if (owner || SDL_ThreadID () != creator) return false;
+				if (context) {
+
+					OpenGLShareGroups::Remove (context);
+					SDL_GL_DeleteContext (context);
+					context = NULL;
+
+				}
+				if (window) {
+
+					SDL_DestroyWindow (window);
+					window = NULL;
+
+				}
+				return true;
+
+			}
+
+		private:
+
+			SDL_Window* window;
+			SDL_GLContext context;
+			SDL_threadID creator;
+			SDL_threadID owner;
+			std::mutex mutex;
+
+	};
+	#endif
+
+
+	GLSharedContext* SDLWindow::CreateGLSharedContext () {
+
+		#if defined (LIME_OPENGL) && ((defined (HX_WINDOWS) && !defined (HX_WINRT)) || defined (HX_LINUX) || defined (HX_MACOS)) && !defined (RASPBERRYPI)
+		// The caller supplies the window whose context is current, so the helper
+		// cannot accidentally share with a different window's context.
+		if (SDL_ThreadID () != windowThread || !sdlWindow || !context || SDL_GL_GetCurrentWindow () != sdlWindow || SDL_GL_GetCurrentContext () != context) return NULL;
+
+		int oldShare = 0;
+		if (SDL_GL_GetAttribute (SDL_GL_SHARE_WITH_CURRENT_CONTEXT, &oldShare) != 0) return NULL;
+
+		// Some SDL backends create a context even if sharing fails. Verify it
+		// using a texture from the parent context before publishing the helper.
+		GLint previousTexture = 0;
+		GLuint probe = 0;
+		glGetIntegerv (GL_TEXTURE_BINDING_2D, &previousTexture);
+		glGenTextures (1, &probe);
+		if (!probe) return NULL;
+		glBindTexture (GL_TEXTURE_2D, probe);
+		glBindTexture (GL_TEXTURE_2D, previousTexture);
+		glFlush ();
+
+		SDL_Window* helperWindow = NULL;
+		SDL_GLContext helperContext = NULL;
+		bool shared = false;
+		if (SDL_GL_SetAttribute (SDL_GL_SHARE_WITH_CURRENT_CONTEXT, 1) == 0) {
+
+			helperWindow = SDL_CreateWindow ("", SDL_WINDOWPOS_UNDEFINED, SDL_WINDOWPOS_UNDEFINED, 1, 1,
+				SDL_WINDOW_OPENGL | SDL_WINDOW_HIDDEN);
+			if (helperWindow) helperContext = SDL_GL_CreateContext (helperWindow);
+			shared = helperContext && SDL_GL_GetCurrentContext () == helperContext && glIsTexture (probe);
+
+		}
+		SDL_GL_SetAttribute (SDL_GL_SHARE_WITH_CURRENT_CONTEXT, oldShare);
+
+		bool restored = SDL_GL_MakeCurrent (sdlWindow, context) == 0;
+		if (restored) glDeleteTextures (1, &probe);
+		if (!shared || !restored) {
+
+			if (helperContext && SDL_GL_GetCurrentContext () == helperContext) SDL_GL_MakeCurrent (helperWindow, NULL);
+			if (helperContext) SDL_GL_DeleteContext (helperContext);
+			if (helperWindow) SDL_DestroyWindow (helperWindow);
+			if (!restored && SDL_GL_MakeCurrent (sdlWindow, context) == 0) glDeleteTextures (1, &probe);
+			return NULL;
+
+		}
+
+		OpenGLShareGroups::Add (helperContext, context);
+		return new SDLGLSharedContext (helperWindow, helperContext);
+		#else
+		return NULL;
+		#endif
 
 	}
 

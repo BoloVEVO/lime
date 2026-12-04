@@ -23,6 +23,7 @@ namespace lime {
 
 
 	class VulkanRenderer;
+	class GLSharedContext;
 
 
 	class Window {
@@ -112,6 +113,7 @@ namespace lime {
 			// Around a Vulkan acquire or present, which wait for the display as a swap does, and are timed as one
 			virtual void EnterVulkanSwap () {}
 			virtual void ExitVulkanSwap () {}
+			virtual GLSharedContext* CreateGLSharedContext () { return 0; }
 
 			Application* currentApplication;
 			int flags;

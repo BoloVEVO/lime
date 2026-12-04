@@ -639,6 +639,10 @@ class NativeCFFI
 	@:cffi private static function lime_window_context_lock(handle:Dynamic):Dynamic;
 
 	@:cffi private static function lime_window_context_make_current(handle:Dynamic):Void;
+	@:cffi private static function lime_window_create_shared_gl_context(handle:Dynamic):CFFIPointer;
+	@:cffi private static function lime_shared_gl_context_make_current(handle:CFFIPointer):Bool;
+	@:cffi private static function lime_shared_gl_context_release_current(handle:CFFIPointer):Bool;
+	@:cffi private static function lime_shared_gl_context_close(handle:CFFIPointer):Bool;
 
 	@:cffi private static function lime_window_context_unlock(handle:Dynamic):Void;
 
@@ -1620,6 +1624,14 @@ class NativeCFFI
 		false));
 	private static var lime_window_context_make_current = new cpp.Callable<cpp.Object->cpp.Void>(cpp.Prime._loadPrime("lime",
 		"lime_window_context_make_current", "ov", false));
+	private static var lime_window_create_shared_gl_context = new cpp.Callable<cpp.Object->cpp.Object>(cpp.Prime._loadPrime("lime",
+		"lime_window_create_shared_gl_context", "oo", false));
+	private static var lime_shared_gl_context_make_current = new cpp.Callable<cpp.Object->Bool>(cpp.Prime._loadPrime("lime",
+		"lime_shared_gl_context_make_current", "ob", false));
+	private static var lime_shared_gl_context_release_current = new cpp.Callable<cpp.Object->Bool>(cpp.Prime._loadPrime("lime",
+		"lime_shared_gl_context_release_current", "ob", false));
+	private static var lime_shared_gl_context_close = new cpp.Callable<cpp.Object->Bool>(cpp.Prime._loadPrime("lime",
+		"lime_shared_gl_context_close", "ob", false));
 	private static var lime_window_context_unlock = new cpp.Callable<cpp.Object->cpp.Void>(cpp.Prime._loadPrime("lime", "lime_window_context_unlock", "ov",
 		false));
 	private static var lime_window_create_at = new cpp.Callable<cpp.Object->Int->Int->Int->String->Int->Int->Int->cpp.Object>(cpp.Prime._loadPrime("lime",
@@ -2244,6 +2256,10 @@ class NativeCFFI
 	private static var lime_window_context_flip = CFFI.load("lime", "lime_window_context_flip", 1);
 	private static var lime_window_context_lock = CFFI.load("lime", "lime_window_context_lock", 1);
 	private static var lime_window_context_make_current = CFFI.load("lime", "lime_window_context_make_current", 1);
+	private static var lime_window_create_shared_gl_context = CFFI.load("lime", "lime_window_create_shared_gl_context", 1);
+	private static var lime_shared_gl_context_make_current = CFFI.load("lime", "lime_shared_gl_context_make_current", 1);
+	private static var lime_shared_gl_context_release_current = CFFI.load("lime", "lime_shared_gl_context_release_current", 1);
+	private static var lime_shared_gl_context_close = CFFI.load("lime", "lime_shared_gl_context_close", 1);
 	private static var lime_window_context_unlock = CFFI.load("lime", "lime_window_context_unlock", 1);
 	private static var lime_window_create_at = CFFI.load("lime", "lime_window_create_at", -1);
 	private static var lime_window_get_creation_error = CFFI.load("lime", "lime_window_get_creation_error", 0);
@@ -3602,6 +3618,26 @@ class NativeCFFI
 	}
 
 	@:hlNative("lime", "hl_window_context_make_current") private static function lime_window_context_make_current(handle:CFFIPointer):Void {}
+
+	@:hlNative("lime", "hl_window_create_shared_gl_context") private static function lime_window_create_shared_gl_context(handle:CFFIPointer):CFFIPointer
+	{
+		return null;
+	}
+
+	@:hlNative("lime", "hl_shared_gl_context_make_current") private static function lime_shared_gl_context_make_current(handle:CFFIPointer):Bool
+	{
+		return false;
+	}
+
+	@:hlNative("lime", "hl_shared_gl_context_release_current") private static function lime_shared_gl_context_release_current(handle:CFFIPointer):Bool
+	{
+		return false;
+	}
+
+	@:hlNative("lime", "hl_shared_gl_context_close") private static function lime_shared_gl_context_close(handle:CFFIPointer):Bool
+	{
+		return false;
+	}
 
 	@:hlNative("lime", "hl_window_context_unlock") private static function lime_window_context_unlock(handle:CFFIPointer):Void {}
 

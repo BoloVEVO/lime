@@ -23,6 +23,7 @@
 #include <graphics/Image.h>
 #include <graphics/ImageBuffer.h>
 #include <graphics/RenderEvent.h>
+#include <graphics/opengl/GLSharedContext.h>
 #ifdef LIME_VULKAN
 #include <graphics/vulkan/VKRenderer.h>
 #include <SDL_log.h>
@@ -1500,6 +1501,7 @@ namespace lime {
 
 	static std::mutex queuedWindowDeletionsMutex;
 	static std::vector<Window*> queuedWindowDeletions;
+	static std::vector<GLSharedContext*> queuedGLSharedContextDeletions;
 
 
 	void QueueWindowDeletion (Window* window) {
@@ -1514,10 +1516,12 @@ namespace lime {
 	void DeleteQueuedWindows () {
 
 		std::vector<Window*> windows;
+		std::vector<GLSharedContext*> contexts;
 
 		{
 			std::lock_guard<std::mutex> lock (queuedWindowDeletionsMutex);
 			windows.swap (queuedWindowDeletions);
+			contexts.swap (queuedGLSharedContextDeletions);
 		}
 
 		for (size_t i = 0; i < windows.size (); i++) {
@@ -1525,6 +1529,42 @@ namespace lime {
 			delete windows[i];
 
 		}
+
+		for (size_t i = 0; i < contexts.size (); i++) {
+
+			if (contexts[i]->Close ()) {
+
+				delete contexts[i];
+
+			} else {
+
+				// The owner must release a current context before it is destroyed.
+				std::lock_guard<std::mutex> lock (queuedWindowDeletionsMutex);
+				queuedGLSharedContextDeletions.push_back (contexts[i]);
+
+			}
+
+		}
+
+	}
+
+
+	void gc_gl_shared_context (value handle) {
+
+		GLSharedContext* context = (GLSharedContext*)val_data (handle);
+		if (!context) return;
+		std::lock_guard<std::mutex> lock (queuedWindowDeletionsMutex);
+		queuedGLSharedContextDeletions.push_back (context);
+
+	}
+
+
+	void hl_gc_gl_shared_context (HL_CFFIPointer* handle) {
+
+		GLSharedContext* context = (GLSharedContext*)handle->ptr;
+		if (!context) return;
+		std::lock_guard<std::mutex> lock (queuedWindowDeletionsMutex);
+		queuedGLSharedContextDeletions.push_back (context);
 
 	}
 
@@ -6746,6 +6786,71 @@ namespace lime {
 	void lime_window_context_make_current (value window) {
 
 		((Window*)val_data (window))->ContextMakeCurrent ();
+
+	}
+
+
+	value lime_window_create_shared_gl_context (value window) {
+
+		if (val_is_null (window)) return alloc_null ();
+		Window* target = (Window*)val_data (window);
+		return CFFIPointer (target ? target->CreateGLSharedContext () : NULL, gc_gl_shared_context);
+
+	}
+
+
+	bool lime_shared_gl_context_make_current (value handle) {
+
+		GLSharedContext* context = val_is_null (handle) ? NULL : (GLSharedContext*)val_data (handle);
+		return context && context->MakeCurrent ();
+
+	}
+
+
+	bool lime_shared_gl_context_release_current (value handle) {
+
+		GLSharedContext* context = val_is_null (handle) ? NULL : (GLSharedContext*)val_data (handle);
+		return context && context->ReleaseCurrent ();
+
+	}
+
+
+	bool lime_shared_gl_context_close (value handle) {
+
+		GLSharedContext* context = val_is_null (handle) ? NULL : (GLSharedContext*)val_data (handle);
+		return context && context->Close ();
+
+	}
+
+
+	HL_PRIM HL_CFFIPointer* HL_NAME(hl_window_create_shared_gl_context) (HL_CFFIPointer* window) {
+
+		Window* target = window ? (Window*)window->ptr : NULL;
+		return HLCFFIPointer (target ? target->CreateGLSharedContext () : NULL, (hl_finalizer)hl_gc_gl_shared_context);
+
+	}
+
+
+	HL_PRIM bool HL_NAME(hl_shared_gl_context_make_current) (HL_CFFIPointer* handle) {
+
+		GLSharedContext* context = handle ? (GLSharedContext*)handle->ptr : NULL;
+		return context && context->MakeCurrent ();
+
+	}
+
+
+	HL_PRIM bool HL_NAME(hl_shared_gl_context_release_current) (HL_CFFIPointer* handle) {
+
+		GLSharedContext* context = handle ? (GLSharedContext*)handle->ptr : NULL;
+		return context && context->ReleaseCurrent ();
+
+	}
+
+
+	HL_PRIM bool HL_NAME(hl_shared_gl_context_close) (HL_CFFIPointer* handle) {
+
+		GLSharedContext* context = handle ? (GLSharedContext*)handle->ptr : NULL;
+		return context && context->Close ();
 
 	}
 
@@ -16267,6 +16372,10 @@ namespace lime {
 	DEFINE_PRIME1v (lime_window_context_flip);
 	DEFINE_PRIME1 (lime_window_context_lock);
 	DEFINE_PRIME1v (lime_window_context_make_current);
+	DEFINE_PRIME1 (lime_window_create_shared_gl_context);
+	DEFINE_PRIME1 (lime_shared_gl_context_make_current);
+	DEFINE_PRIME1 (lime_shared_gl_context_release_current);
+	DEFINE_PRIME1 (lime_shared_gl_context_close);
 	DEFINE_PRIME1v (lime_window_context_unlock);
 	DEFINE_PRIME5 (lime_window_create);
 	DEFINE_PRIME8 (lime_window_create_at);
@@ -16691,6 +16800,10 @@ namespace lime {
 	DEFINE_HL_PRIM (_VOID, hl_window_context_flip, _TCFFIPOINTER);
 	DEFINE_HL_PRIM (_DYN, hl_window_context_lock, _TCFFIPOINTER);
 	DEFINE_HL_PRIM (_VOID, hl_window_context_make_current, _TCFFIPOINTER);
+	DEFINE_HL_PRIM (_TCFFIPOINTER, hl_window_create_shared_gl_context, _TCFFIPOINTER);
+	DEFINE_HL_PRIM (_BOOL, hl_shared_gl_context_make_current, _TCFFIPOINTER);
+	DEFINE_HL_PRIM (_BOOL, hl_shared_gl_context_release_current, _TCFFIPOINTER);
+	DEFINE_HL_PRIM (_BOOL, hl_shared_gl_context_close, _TCFFIPOINTER);
 	DEFINE_HL_PRIM (_VOID, hl_window_context_unlock, _TCFFIPOINTER);
 	DEFINE_HL_PRIM (_TCFFIPOINTER, hl_window_create, _TCFFIPOINTER _I32 _I32 _I32 _STRING);
 	DEFINE_HL_PRIM (_TCFFIPOINTER, hl_window_create_at, _TCFFIPOINTER _I32 _I32 _I32 _STRING _I32 _I32 _I32);

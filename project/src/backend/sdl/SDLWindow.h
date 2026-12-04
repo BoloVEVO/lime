@@ -25,6 +25,7 @@ namespace lime {
 			virtual void* ContextLock (bool useCFFIValue);
 			virtual void ContextMakeCurrent ();
 			virtual void ContextUnlock ();
+			virtual GLSharedContext* CreateGLSharedContext ();
 			#ifdef LIME_CONTEXT_RECOVERY_TESTS
 			bool TestContextReplacement (bool create);
 			#endif
@@ -112,6 +113,7 @@ namespace lime {
 			bool transparent;
 			bool useVulkan;
 			void* windowIcon;
+			SDL_threadID windowThread;
 
 	};
 

@@ -81,6 +81,8 @@
 
 	<section unless="display">
 
+		<haxedef name="lime-shared-gl-context" if="cpp || neko || hl" />
+
 		<section unless="force-synchronous || force_synchronous">
 			<haxedef name="lime-threads" if="neko || cpp || html5" unless="emscripten" />
 			<!-- `target.threaded` isn't available, so enumerate the targets instead. -->
