@@ -1880,6 +1880,22 @@ namespace lime {
 
 	}
 
+	bool lime_application_start_input_thread (value application) {
+		#ifdef LIME_SDL
+		return ((SDLApplication*)val_data (application))->StartInputThread ();
+		#else
+		return false;
+		#endif
+	}
+
+	HL_PRIM bool HL_NAME(hl_application_start_input_thread) (HL_CFFIPointer* application) {
+		#ifdef LIME_SDL
+		return ((SDLApplication*)application->ptr)->StartInputThread ();
+		#else
+		return false;
+		#endif
+	}
+
 	HL_PRIM double HL_NAME(hl_application_get_time) (HL_CFFIPointer* application) {
 
 		Application* app = (Application*)application->ptr;
@@ -16152,6 +16168,7 @@ namespace lime {
 	DEFINE_PRIME1 (lime_application_quit);
 	DEFINE_PRIME1 (lime_application_get_frame_delta_time);
 	DEFINE_PRIME1 (lime_application_get_time);
+	DEFINE_PRIME1 (lime_application_start_input_thread);
 	DEFINE_PRIME1v (lime_application_request_frame);
 	DEFINE_PRIME2v (lime_application_request_timer);
 	DEFINE_PRIME2v (lime_application_set_idle_events);
@@ -16561,7 +16578,7 @@ namespace lime {
 	#define _TDROP_EVENT _OBJ (_BYTES _I32 _I32)
 	#define _TGAMEPAD_EVENT _OBJ (_I32 _I32 _I32 _I32 _F64 _I32 _F64 _F64 _F64)
 	#define _TJOYSTICK_EVENT _OBJ (_I32 _I32 _I32 _I32 _F64 _F64)
-	#define _TKEY_EVENT _OBJ (_F64 _I32 _I32 _I32 _I32)
+	#define _TKEY_EVENT _OBJ (_F64 _I32 _I32 _I32 _I32 _BOOL _I32 _I32)
 	#define _TMENU_EVENT _OBJ (_I32 _I32 _I32)
 	#define _TMOUSE_EVENT _OBJ (_I32 _F64 _F64 _I32 _I32 _F64 _F64 _I32 _I32)
 	#define _TORIENTATION_EVENT _OBJ (_I32 _I32 _I32)
@@ -16593,6 +16610,7 @@ namespace lime {
 	DEFINE_HL_PRIM (_I32, hl_application_quit, _TCFFIPOINTER);
 	DEFINE_HL_PRIM (_F64, hl_application_get_frame_delta_time, _TCFFIPOINTER);
 	DEFINE_HL_PRIM (_F64, hl_application_get_time, _TCFFIPOINTER);
+	DEFINE_HL_PRIM (_BOOL, hl_application_start_input_thread, _TCFFIPOINTER);
 	DEFINE_HL_PRIM (_VOID, hl_application_request_frame, _TCFFIPOINTER);
 	DEFINE_HL_PRIM (_VOID, hl_application_request_timer, _TCFFIPOINTER _F64);
 	DEFINE_HL_PRIM (_VOID, hl_application_set_idle_events, _TCFFIPOINTER _BOOL);

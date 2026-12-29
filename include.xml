@@ -31,6 +31,7 @@
 	<define name="lime-webview" if="native" unless="no-webview || lime-no-webview" />
 	<define name="lime-webgl" if="html5" />
 	<haxedef name="lime_sdl_sound" if="native" />
+	<haxedef name="lime_sdl_input_thread" if="lime_sdl_input_thread" />
 
 	<define name="no-typedarray-inline" if="cs" />
 	<haxedef name="no-compilation" />

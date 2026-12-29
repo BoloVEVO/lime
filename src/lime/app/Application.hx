@@ -693,6 +693,8 @@ class Application extends Module
 				window.onFullscreen.add(onWindowFullscreen);
 				window.onKeyDown.add(onKeyDown);
 				window.onKeyUp.add(onKeyUp);
+				window.onKeyDownPrecise.add(onKeyDownPrecise);
+				window.onKeyUpPrecise.add(onKeyUpPrecise);
 				window.onLeave.add(onWindowLeave);
 				window.onMinimize.add(onWindowMinimize);
 				window.onMouseDown.add(onMouseDown);

@@ -70,6 +70,9 @@ class NativeCFFI
 	@:cffi private static function lime_application_get_frame_delta_time(handle:Dynamic):Float;
 
 	@:cffi private static function lime_application_get_time(handle:Dynamic):Float;
+	#if lime_sdl_input_thread
+	@:cffi private static function lime_application_start_input_thread(handle:Dynamic):Bool;
+	#end
 
 	@:cffi private static function lime_application_request_frame(handle:Dynamic):Void;
 
@@ -1142,6 +1145,9 @@ class NativeCFFI
 	private static var lime_application_get_frame_delta_time = new cpp.Callable<cpp.Object->Float>(cpp.Prime._loadPrime("lime",
 		"lime_application_get_frame_delta_time", "od", false));
 	private static var lime_application_get_time = new cpp.Callable<cpp.Object->Float>(cpp.Prime._loadPrime("lime", "lime_application_get_time", "od", false));
+	#if lime_sdl_input_thread
+	private static var lime_application_start_input_thread = new cpp.Callable<cpp.Object->Bool>(cpp.Prime._loadPrime("lime", "lime_application_start_input_thread", "ob", false));
+	#end
 	private static var lime_application_request_frame = new cpp.Callable<cpp.Object->cpp.Void>(cpp.Prime._loadPrime("lime",
 		"lime_application_request_frame", "ov", false));
 	private static var lime_application_request_timer = new cpp.Callable<cpp.Object->Float->cpp.Void>(cpp.Prime._loadPrime("lime",
@@ -1992,6 +1998,9 @@ class NativeCFFI
 	private static var lime_application_quit = CFFI.load("lime", "lime_application_quit", 1);
 	private static var lime_application_get_frame_delta_time = CFFI.load("lime", "lime_application_get_frame_delta_time", 1);
 	private static var lime_application_get_time = CFFI.load("lime", "lime_application_get_time", 1);
+	#if lime_sdl_input_thread
+	private static var lime_application_start_input_thread = CFFI.load("lime", "lime_application_start_input_thread", 1);
+	#end
 	private static var lime_application_request_frame = CFFI.load("lime", "lime_application_request_frame", 1);
 	private static var lime_application_request_timer = CFFI.load("lime", "lime_application_request_timer", 2);
 	private static var lime_application_set_idle_events = CFFI.load("lime", "lime_application_set_idle_events", 2);
@@ -2494,6 +2503,13 @@ class NativeCFFI
 	{
 		return 0;
 	}
+
+	#if lime_sdl_input_thread
+	@:hlNative("lime", "hl_application_start_input_thread") private static function lime_application_start_input_thread(handle:CFFIPointer):Bool
+	{
+		return false;
+	}
+	#end
 
 	@:hlNative("lime", "hl_application_request_frame") private static function lime_application_request_frame(handle:CFFIPointer):Void {}
 

@@ -1905,7 +1905,7 @@ class NativeOpenGLRenderContext
 			case GL.RENDERER, GL.SHADING_LANGUAGE_VERSION, GL.VENDOR, GL.VERSION:
 				return getString(pname);
 
-			case GL.ARRAY_BUFFER_BINDING, GL.ELEMENT_ARRAY_BUFFER_BINDING:
+			case GL.ARRAY_BUFFER_BINDING, GL.ELEMENT_ARRAY_BUFFER_BINDING, GL.PIXEL_UNPACK_BUFFER_BINDING:
 				var data:GLBuffer = getInteger(pname);
 				return data;
 
@@ -3003,6 +3003,18 @@ class NativeOpenGLRenderContext
 		#if (lime_cffi && (lime_opengl || lime_opengles) && !macro)
 		NativeCFFI.lime_gl_tex_sub_image_2d(target, level, xoffset, yoffset, width, height, format, type, pixels);
 		#end
+	}
+
+	/**
+		Uploads pixels from the buffer bound to `PIXEL_UNPACK_BUFFER`.
+		`byteOffset` is an offset into that buffer, not a CPU memory address.
+		The caller must bind a pixel unpack buffer before calling this method.
+	**/
+	public function texSubImage2DFromBuffer(target:Int, level:Int, xoffset:Int, yoffset:Int, width:Int, height:Int, format:Int, type:Int,
+			byteOffset:Int):Void
+	{
+		if (byteOffset < 0) throw "Pixel unpack buffer offset must be non-negative";
+		texSubImage2D(target, level, xoffset, yoffset, width, height, format, type, byteOffset);
 	}
 
 	public function texSubImage3D(target:Int, level:Int, xoffset:Int, yoffset:Int, zoffset:Int, width:Int, height:Int, depth:Int, format:Int, type:Int,

@@ -26,6 +26,9 @@ namespace lime {
 		KeyEventType type;
 		int windowID;
 		int timestamp;
+		bool useThread;
+		int timestampHigh;
+		int timestampLow;
 
 		static ValuePointer* callback;
 		static ValuePointer* eventObject;

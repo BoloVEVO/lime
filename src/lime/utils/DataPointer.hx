@@ -24,6 +24,49 @@ abstract DataPointer(DataPointerType) to DataPointerType
 		this = data;
 	}
 
+	/**
+		Copies bytes from a typed-array view to a native memory
+		range.
+	**/
+	public static function copyFromArrayBufferView(destination:DataPointer, source:ArrayBufferView, length:Int):Void
+	{
+		if (source == null || source.buffer == null) throw "A source array buffer is required";
+		if (length < 0 || source.byteOffset < 0 || source.byteLength < 0 || length > source.byteLength
+			|| source.byteOffset > source.buffer.length || length > source.buffer.length - source.byteOffset)
+			throw "Source array buffer range is invalid";
+		if (length == 0) return;
+		if (destination == 0) throw "Cannot copy to a null data pointer";
+		#if (cpp && lime_cffi && !cppia && !macro && !doc_gen)
+		var destinationPointer:cpp.Star<cpp.UInt8> = cast __toRawPointer(destination);
+		// Resolve the managed array address immediately before memcpy, retaining
+		// the view and its backing buffer for the entire operation.
+		var sourcePointer:cpp.Star<cpp.UInt8> = Pointer.arrayElem(source.buffer.b, source.byteOffset).ptr;
+		cpp.Native.memcpy(destinationPointer, sourcePointer, length);
+		#else
+		throw "Native data pointer copying is unavailable on this target";
+		#end
+	}
+
+	#if (cpp && lime_cffi && !cppia && !macro && !doc_gen)
+	private static function __toRawPointer(data:DataPointer):cpp.RawPointer<cpp.UInt8>
+	{
+		var value:Float = data;
+		var address:cpp.UInt64;
+		if (value < 9007199254740992.0)
+		{
+			address = cast value;
+		}
+		else
+		{
+			// Reverse the tagged-address representation used by DataPointer.h.
+			var payload = FPHelper.doubleToI64(value) - haxe.Int64.make(0x43400000, 0);
+			var high = ((payload.high >>> 20) << 24) | (payload.high & 0xFFFFF);
+			address = cast haxe.Int64.make(high, payload.low);
+		}
+		return cast address;
+	}
+	#end
+
 	#if (lime_cffi && !js && !doc_gen)
 	@:from @:noCompletion private static function fromInt(value:Int):DataPointer
 	{

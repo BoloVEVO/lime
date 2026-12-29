@@ -73,6 +73,7 @@ import lime.ui.Window;
 class NativeApplication
 {
 	private var applicationEventInfo = new ApplicationEventInfo(UPDATE);
+	private var inputThreadActive:Bool = false;
 	private var clipboardEventInfo = new ClipboardEventInfo();
 	private var currentTouches = new Map<Int, Touch>();
 	private var dragEventInfo = new DragEventInfo();
@@ -188,6 +189,9 @@ class NativeApplication
 		#if (!macro && lime_cffi)
 		if (__allowHighDPI) NativeCFFI.lime_application_allow_high_dpi();
 		handle = NativeCFFI.lime_application_create();
+		#if lime_sdl_input_thread
+		inputThreadActive = NativeCFFI.lime_application_start_input_thread(handle);
+		#end
 
 		// After the application starts SDL, which lists the sensors
 		for (i in 0...NativeCFFI.lime_sensor_get_gyroscope_count())
@@ -785,6 +789,7 @@ class NativeApplication
 
 	private function handleKeyEvent():Void
 	{
+		keyEventInfo.timestamp64 = Int64.make(keyEventInfo.timestampHigh, keyEventInfo.timestampLow);
 		var window = parent.__windowByID.get(keyEventInfo.windowID);
 		if (window != null)
 		{
@@ -793,8 +798,21 @@ class NativeApplication
 			var int32:Float = keyEventInfo.keyCode;
 			var keyCode:KeyCode = Std.int(int32);
 			var modifier:KeyModifier = keyEventInfo.modifier;
-			var float_timestamp:Float = keyEventInfo.timestamp;
-			var timestamp:Int64 = Int64.fromFloat(float_timestamp);
+			@:privateAccess window.keyEventUseThread = keyEventInfo.useThread;
+			if (keyEventInfo.useThread)
+			{
+				#if lime_sdl_input_thread
+				if (inputThreadActive)
+				{
+				switch (type)
+				{
+					case KEY_DOWN: window.onKeyDownPrecise.dispatch(keyCode, modifier, keyEventInfo.timestamp64);
+					case KEY_UP: window.onKeyUpPrecise.dispatch(keyCode, modifier, keyEventInfo.timestamp64);
+				}
+				}
+				#end
+				return;
+			}
 
 			switch (type)
 			{
@@ -802,8 +820,10 @@ class NativeApplication
 					// Key equivalents of the menu bar take priority, like native accelerators
 					if (window.__backend.handleMenuKeyEquivalent(keyCode, modifier)) return;
 					@:privateAccess window.onKeyDown.__dispatchWithTimestamp(__inputTime(keyEventInfo.timestamp), keyCode, modifier);
+					if (!inputThreadActive) window.onKeyDownPrecise.dispatch(keyCode, modifier, keyEventInfo.timestamp64);
 				case KEY_UP:
 					@:privateAccess window.onKeyUp.__dispatchWithTimestamp(__inputTime(keyEventInfo.timestamp), keyCode, modifier);
+					if (!inputThreadActive) window.onKeyUpPrecise.dispatch(keyCode, modifier, keyEventInfo.timestamp64);
 			}
 
 			#if (windows || linux)
@@ -1603,19 +1623,28 @@ private #end abstract JoystickEventType(Int)
 	public var type:KeyEventType;
 	public var windowID:Int;
 	public var timestamp:Int;
+	public var useThread:Bool;
+	public var timestampHigh:Int = 0;
+	public var timestampLow:Int = 0;
+	/** Nanoseconds since application start. Main-thread SDL events have millisecond precision. */
+	public var timestamp64:Int64;
 
-	public function new(type:KeyEventType = null, windowID:Int = 0, keyCode:Float = 0, modifier:Int = 0, timestamp:Int = 0)
+	public function new(type:KeyEventType = null, windowID:Int = 0, keyCode:Float = 0, modifier:Int = 0, timestamp:Int = 0, useThread:Bool = false)
 	{
 		this.type = type;
 		this.windowID = windowID;
 		this.keyCode = keyCode;
 		this.modifier = modifier;
 		this.timestamp = timestamp;
+		this.useThread = useThread;
+		this.timestamp64 = Int64.ofInt(0);
 	}
 
 	public function clone():KeyEventInfo
 	{
-		return new KeyEventInfo(type, windowID, keyCode, modifier, timestamp);
+		var result = new KeyEventInfo(type, windowID, keyCode, modifier, timestamp, useThread);
+		result.timestamp64 = timestamp64;
+		return result;
 	}
 }
 

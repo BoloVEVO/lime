@@ -2120,6 +2120,15 @@ class GL
 	}
 	#end
 
+	#if lime_opengl
+	/** Uploads from a byte offset into the currently bound pixel unpack buffer. **/
+	public static inline function texSubImage2DFromBuffer(target:Int, level:Int, xoffset:Int, yoffset:Int, width:Int, height:Int, format:Int,
+			type:Int, byteOffset:Int):Void
+	{
+		context.texSubImage2DFromBuffer(target, level, xoffset, yoffset, width, height, format, type, byteOffset);
+	}
+	#end
+
 	#if lime_webgl
 	public static inline function texSubImage2DWEBGL(target:Int, level:Int, xoffset:Int, yoffset:Int, width:Int, height:Int, format:Dynamic, ?type:Int,
 			?srcData:Dynamic, ?srcOffset:Int):Void

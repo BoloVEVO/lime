@@ -1,6 +1,7 @@
 #include <deque>
 #include <string>
 #include "SDLApplication.h"
+#include "SDLInputThread.h"
 #include "SDLGamepad.h"
 #include "SDLJoystick.h"
 #include "SDLMenu.h"
@@ -1520,6 +1521,7 @@ namespace lime
 
 	SDLApplication::~SDLApplication()
 	{
+		SDLInputThread::Kill();
 		if (currentApplication == this)
 			currentApplication = 0;
 
@@ -1547,9 +1549,12 @@ namespace lime
 
 		if (event && event->type == SDL_WINDOWEVENT && event->window.event == SDL_WINDOWEVENT_FOCUS_GAINED)
 		{
+			SDLInputThread::SetFocus(event->window.windowID, true);
 			SDL_Window *window = SDL_GetWindowFromID(event->window.windowID);
 			if (window) SDL_SetHint(SDL_HINT_VIDEO_MINIMIZE_ON_FOCUS_LOSS, SDL_GetWindowData(window, "Lime.KeepOnFocusLoss") == NULL ? "auto" : "0");
 		}
+		else if (event && event->type == SDL_WINDOWEVENT && event->window.event == SDL_WINDOWEVENT_FOCUS_LOST)
+			SDLInputThread::SetFocus(event->window.windowID, false);
 
 		return 0;
 
@@ -2456,7 +2461,12 @@ namespace lime
 		}
 	}
 
-	void SDLApplication::ProcessKeyEvent(SDL_Event *event)
+	bool SDLApplication::StartInputThread()
+	{
+		return SDLInputThread::Init(clockStartCounter);
+	}
+
+	void SDLApplication::ProcessKeyEvent(SDL_Event *event, bool useThread, int64_t timestamp64)
 	{
 
 		if (KeyEvent::callback)
@@ -2477,6 +2487,16 @@ namespace lime
 			keyEvent.modifier = event->key.keysym.mod;
 			keyEvent.timestamp = event->common.timestamp;
 			keyEvent.windowID = event->key.windowID;
+			keyEvent.useThread = useThread;
+			if (!useThread)
+			{
+				// SDL event timestamps use the SDL tick clock. Convert their age to the
+				// application clock used by the input thread, retaining millisecond precision.
+				double eventTime = GetCurrentTimeMs() - (Uint32)(SDL_GetTicks() - event->key.timestamp);
+				timestamp64 = eventTime > 0 ? (int64_t)(eventTime * 1000000.0) : 0;
+			}
+			keyEvent.timestampHigh = (int32_t)((uint64_t)timestamp64 >> 32);
+			keyEvent.timestampLow = (int32_t)(uint32_t)timestamp64;
 
 			if (keyEvent.type == KEY_DOWN)
 			{
@@ -2919,6 +2939,7 @@ namespace lime
 
 	int SDLApplication::Quit()
 	{
+		SDLInputThread::Kill();
 
 		applicationEvent.type = EXIT;
 		ApplicationEvent::Dispatch(&applicationEvent);
@@ -2955,6 +2976,12 @@ namespace lime
 		if (window && std::find (windows.begin (), windows.end (), window) == windows.end ())
 		{
 			windows.push_back (window);
+			void* nativeWindow = NULL;
+			void* nativeDisplay = NULL;
+			if (window->GetNativeHandle(&nativeWindow, &nativeDisplay) != WINDOW_HANDLE_NONE)
+				SDLInputThread::RegisterWindow(nativeWindow, window->GetID());
+			if (SDL_GetKeyboardFocus() == window->sdlWindow)
+				SDLInputThread::SetFocus(window->GetID(), true);
 			window->SetVSyncMode (requestedVSyncMode);
 			UpdateWindowsHidden (false);
 			RefreshVSyncState ();
@@ -2968,9 +2995,16 @@ namespace lime
 	void SDLApplication::UnregisterWindow(SDLWindow *window)
 	{
 
+		if (window) {
+			SDLInputThread::SetFocus(window->GetID(), false);
+			void* nativeWindow = NULL;
+			void* nativeDisplay = NULL;
+			if (window->GetNativeHandle(&nativeWindow, &nativeDisplay) != WINDOW_HANDLE_NONE)
+				SDLInputThread::UnregisterWindow(nativeWindow);
 #if defined(HX_WINDOWS) && !defined(HX_WINRT)
-		if (window) dispatchedWindowSizes.erase(window->GetID());
+			dispatchedWindowSizes.erase(window->GetID());
 #endif
+		}
 		windows.erase (std::remove (windows.begin (), windows.end (), window), windows.end ());
 		UpdateWindowsHidden (false);
 		RefreshVSyncState ();
@@ -3156,6 +3190,12 @@ namespace lime
 #endif
 			if (!active)
 				return active;
+		}
+
+		ThreadedKeyInput threadedInput;
+		while (SDLInputThread::pushInputs(&threadedInput)) {
+			ProcessKeyEvent(&threadedInput.event, true, threadedInput.timestamp);
+			if (!active) return active;
 		}
 
 		// Input that follows within the profile's interval waits for the interval to pass

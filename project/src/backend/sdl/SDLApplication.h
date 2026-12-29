@@ -67,6 +67,7 @@ namespace lime {
 			static int GetTestWindowFlags (int windowID);
 			static bool TestReadICCProfile ();
 			static SDLApplication* GetCurrent () { return currentApplication; }
+			bool StartInputThread ();
 #if defined(HX_WINDOWS) && !defined(HX_WINRT)
 			static void EnterNativeModalLoop ();
 			static void ExitNativeModalLoop ();
@@ -110,7 +111,7 @@ namespace lime {
 			void ProcessDropEvent (SDL_Event* event);
 			void ProcessGamepadEvent (SDL_Event* event);
 			void ProcessJoystickEvent (SDL_Event* event);
-			void ProcessKeyEvent (SDL_Event* event);
+			void ProcessKeyEvent (SDL_Event* event, bool useThread = false, int64_t timestamp64 = 0);
 			void ProcessMenuEvent (SDL_Event* event);
 			void ProcessMouseEvent (SDL_Event* event);
 			void ProcessSensorEvent (SDL_Event* event);

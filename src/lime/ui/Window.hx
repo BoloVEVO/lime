@@ -292,6 +292,9 @@ class Window
 	/**
 		Fired when the user presses a key down when this window has focus.
 	**/
+	/** Whether the most recently dispatched key event came from the input thread. */
+	public var keyEventUseThread(default, null):Bool = false;
+
 	public var onKeyDown(default, null) = new Event<KeyCode->KeyModifier->Void>();
 
 	/**
@@ -299,9 +302,15 @@ class Window
 	**/
 	public var onKeyUp(default, null) = new Event<KeyCode->KeyModifier->Void>();
 
-	// TODO: Deprecate and supercede onKeyDown and onKeyUp to include timestamps.
+	/**
+		Fired for key presses with a timestamp in nanoseconds since application start.
+		Define `lime_sdl_input_thread` to use the SDL input thread where available.
+		Otherwise the callback runs with the normal key event and millisecond precision.
+		Callbacks are dispatched on the application thread in both cases.
+	**/
 	public var onKeyDownPrecise(default, null) = new Event<KeyCode->KeyModifier->Int64->Void>();
 
+	/** Like `onKeyDownPrecise`, but fired when a key is released. */
 	public var onKeyUpPrecise(default, null) = new Event<KeyCode->KeyModifier->Int64->Void>();
 
 	public var onLeave(default, null) = new Event<Void->Void>();
