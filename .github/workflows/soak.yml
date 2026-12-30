@@ -57,14 +57,14 @@ jobs:
           libraries: |
             native-desktop 1.2.2
             native-ipc 1.0.0
-            wsproto 1.1.2
+            wsproto 1.2.0
             crossbyte 1.0.1
             haxelib 4.2.0
             StageWebView 1.1.2
             format 3.8.0
             hxp 1.3.1
             utest 1.13.2
-            libhxcpp 6.0.4
+            libhxcpp 6.2.2
 
       - name: Set up libhxcpp
         shell: bash

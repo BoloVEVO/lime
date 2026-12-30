@@ -103,6 +103,79 @@ class HTML5HTTPRequestTest extends Test
 		failedLoadsLeaveNone(async, true);
 	}
 
+	/**
+		A Content-Type header names the data whatever its case, as header names have none (RFC 9110 section 5.1). The
+		browser joins the values of a header that is set twice, so the server was sent two types. It is used over the
+		type a request starts with too
+	**/
+	@:timeout(10000)
+	public function testAContentTypeHeaderNamesTheDataInAnyCase(async:Async):Void
+	{
+		var prototype:Dynamic = js.Syntax.code("XMLHttpRequest.prototype");
+		var original:Dynamic = prototype.setRequestHeader;
+		var types:Array<String> = [];
+		prototype.setRequestHeader = function(name:String, value:String)
+		{
+			if (name.toLowerCase() == "content-type") types.push(value);
+		};
+		cleanups.push(function() prototype.setRequestHeader = original);
+
+		for (name in ["Content-Type", "content-type"]) for (keepsType in [false, true])
+		{
+			types = [];
+			var request = new HTTPRequest<String>();
+			request.method = POST;
+			if (!keepsType) request.contentType = null;
+			request.headers.push(new lime.net.HTTPRequestHeader(name, "application/json"));
+			request.data = Bytes.ofString("{}");
+			// The headers are set as the load starts
+			request.load(TEXT + "?typed");
+			request.cancel();
+			Assert.same(["application/json"], types, "with a " + name + " header, the types set were " + types);
+		}
+
+		async.done();
+	}
+
+	/**
+		A field whose name has `[]` and whose value is an array is sent once for each item, with an `&` between them. It
+		was `&amp;`, so a server read every item but the first as a field named `amp;` and the name
+	**/
+	@:timeout(10000)
+	public function testAnArrayIsSentAsAFieldForEachItem(async:Async):Void
+	{
+		var prototype:Dynamic = js.Syntax.code("XMLHttpRequest.prototype");
+		var open:Dynamic = prototype.open;
+		var send:Dynamic = prototype.send;
+		var urls:Array<String> = [];
+		var bodies:Array<Dynamic> = [];
+		prototype.open = function(method:String, url:String) urls.push(url);
+		prototype.send = function(data:Dynamic) bodies.push(data);
+		var setRequestHeader:Dynamic = prototype.setRequestHeader;
+		prototype.setRequestHeader = function(name:String, value:String) {};
+		cleanups.push(function()
+		{
+			prototype.open = open;
+			prototype.send = send;
+			prototype.setRequestHeader = setRequestHeader;
+		});
+
+		var expected = "a%5B%5D=1&a%5B%5D=x%20%26%20y&a%5B%5D=3";
+		for (method in ([GET, POST] : Array<lime.net.HTTPRequestMethod>))
+		{
+			var request = new HTTPRequest<String>();
+			request.method = method;
+			request.formData.set("a[]", ["1", "x & y", "3"]);
+			request.load(TEXT);
+			request.cancel();
+		}
+
+		Assert.same([TEXT + "?" + expected, TEXT], urls);
+		Assert.equals(2, bodies.length);
+		Assert.equals(expected, bodies[1]);
+		async.done();
+	}
+
 	private function missingImageFails(async:Async, xmlHttpRequest:Bool):Void
 	{
 		var through = useImagePath(xmlHttpRequest);

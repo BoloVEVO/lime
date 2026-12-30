@@ -23,8 +23,10 @@ import neko.vm.Tls;
 	operations like file I/O, network requests, or computationally intensive tasks.
 
 	### Notes:
-	- **Thread Support:** Only system targets (such as C++, Neko) support threading.
-	- **Events:** The class uses the `Event` class to dispatch completion, error,
+	- **Thread Support:** Only system targets (such as C++, Neko) support threading. 
+	  Elsewhere, WebAssembly included, `run()` does the work on the calling thread,
+	  and each `send` function dispatches its event at once.
+	- **Events:** The class uses the `Event` class to dispatch completion, error, 
 	  and progress notifications.
 
 	@see `ThreadPool` for more advanced threading capabilities, including thread 
@@ -74,7 +76,8 @@ class BackgroundWorker
 	public var onProgress = new Event<Dynamic->Void>();
 
 	@:noCompletion private var __runMessage:Dynamic;
-	#if (cpp || neko || (haxe4 && hl))
+
+	#if ((cpp || neko || (haxe4 && hl)) && !emscripten)
 	// The run on the current thread, so what a canceled run's thread sends goes to that run, unheard
 	@:noCompletion private static var __threadRun:Tls<BackgroundWorkerRun> = new Tls();
 
@@ -96,7 +99,7 @@ class BackgroundWorker
 	{
 		canceled = true;
 
-		#if (cpp || neko || (haxe4 && hl))
+		#if ((cpp || neko || (haxe4 && hl)) && !emscripten)
 		if (__run != null) __run.canceled = true;
 		__workerThread = null;
 		#end
@@ -112,7 +115,7 @@ class BackgroundWorker
 		completed = false;
 		__runMessage = message;
 
-		#if (cpp || neko || (haxe4 && hl))
+		#if ((cpp || neko || (haxe4 && hl)) && !emscripten)
 		// Each run has its own messages and canceled flag, and its thread is given its own message
 		var run = new BackgroundWorkerRun(this, message);
 		__run = run;
@@ -137,12 +140,16 @@ class BackgroundWorker
 	**/
 	public function sendComplete(message:Dynamic = null):Void
 	{
-		completed = true;
+		#if ((cpp || neko || (haxe4 && hl)) && !emscripten)
+		// A canceled run may end once run() has started another, which has not completed
+		var run = __sendingRun();
+		if (run == __run) completed = true;
 
-		#if (cpp || neko || (haxe4 && hl))
-		__sendingRun().queue.add(COMPLETE(message));
+		run.queue.add(COMPLETE(message));
 		__requestDelivery();
 		#else
+		completed = true;
+
 		if (!canceled)
 		{
 			canceled = true;
@@ -157,7 +164,7 @@ class BackgroundWorker
 	**/
 	public function sendError(message:Dynamic = null):Void
 	{
-		#if (cpp || neko || (haxe4 && hl))
+		#if ((cpp || neko || (haxe4 && hl)) && !emscripten)
 		__sendingRun().queue.add(ERROR(message));
 		__requestDelivery();
 		#else
@@ -175,7 +182,7 @@ class BackgroundWorker
 	**/
 	public function sendProgress(message:Dynamic = null):Void
 	{
-		#if (cpp || neko || (haxe4 && hl))
+		#if ((cpp || neko || (haxe4 && hl)) && !emscripten)
 		__sendingRun().queue.add(PROGRESS(message));
 		__requestDelivery();
 		#else
@@ -206,7 +213,7 @@ class BackgroundWorker
 		__update(0);
 	}
 
-	#if (cpp || neko || (haxe4 && hl))
+	#if ((cpp || neko || (haxe4 && hl)) && !emscripten)
 	@:noCompletion private function __doRun(run:BackgroundWorkerRun):Void
 	{
 		__threadRun.value = run;
@@ -223,7 +230,7 @@ class BackgroundWorker
 
 	@:noCompletion private function get_canceled():Bool
 	{
-		#if (cpp || neko || (haxe4 && hl))
+		#if ((cpp || neko || (haxe4 && hl)) && !emscripten)
 		var run = __threadRun.value;
 		if (run != null && run.worker == this) return run.canceled;
 		#end
@@ -253,7 +260,7 @@ class BackgroundWorker
 
 	@:noCompletion private function __update(deltaTime:Int):Void
 	{
-		#if (cpp || neko || (haxe4 && hl))
+		#if ((cpp || neko || (haxe4 && hl)) && !emscripten)
 		// Every message that has arrived is heard this frame, unless hearing them takes longer than
 		// the frame's share, and the rest are heard in the frames after
 		var frameRate = 60.0;
@@ -302,7 +309,7 @@ class BackgroundWorker
 	}
 }
 
-#if (cpp || neko || (haxe4 && hl))
+#if ((cpp || neko || (haxe4 && hl)) && !emscripten)
 private class BackgroundWorkerRun
 {
 	public var canceled:Bool = false;

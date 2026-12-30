@@ -40,6 +40,8 @@ import lime.ui.KeyModifier;
 import lime.ui.Menu;
 import lime.ui.MouseCursor;
 import lime.ui.MouseWheelMode;
+import lime.ui.TextInputReturnKey;
+import lime.ui.TextInputType;
 import lime.ui.Touch;
 import lime.ui.Window;
 import lime.ui.WindowHandle;
@@ -88,6 +90,8 @@ class HTML5Window
 	private var elementSizeObserver:Dynamic;
 	private var cacheMouseX:Float;
 	private var cacheMouseY:Float;
+	// Whether the mouse was last seen at cacheMouseX and cacheMouseY, and hasn't left since
+	private var cacheMouseValid:Bool = false;
 	private var cursor:MouseCursor;
 	private var customCursor:String;
 	private var dragDepth:Int = 0;
@@ -131,7 +135,7 @@ class HTML5Window
 		cacheMouseY = 0;
 
 		var attributes = parent.__attributes;
-		if (!Reflect.hasField(attributes, "context")) attributes.context = {};
+		if (attributes.context == null) attributes.context = {};
 
 		#if dom
 		attributes.context.type = DOM;
@@ -1228,6 +1232,16 @@ class HTML5Window
 					// While the pointer is locked, the event's position stays where the lock
 					// began, and only its movement says how far the mouse moved, in CSS pixels
 					var locked = getMouseLock();
+
+					// The first move since the mouse came in says where it is, and is no distance from
+					// where it left, as on native targets
+					var entered = !cacheMouseValid;
+					if (entered)
+					{
+						cacheMouseX = x;
+						cacheMouseY = y;
+					}
+
 					var movementX = x - cacheMouseX;
 					var movementY = y - cacheMouseY;
 
@@ -1249,7 +1263,7 @@ class HTML5Window
 						movementY = (untyped event.movementY : Float) * scaleY;
 					}
 
-					if (locked ? (movementX != 0 || movementY != 0) : (x != cacheMouseX || y != cacheMouseY))
+					if (locked ? (movementX != 0 || movementY != 0) : (entered || x != cacheMouseX || y != cacheMouseY))
 					{
 						parent.onMouseMove.dispatch(x, y);
 						parent.onMouseMoveRelative.dispatch(movementX, movementY);
@@ -1263,8 +1277,22 @@ class HTML5Window
 				default:
 			}
 
-			cacheMouseX = x;
-			cacheMouseY = y;
+			switch (event.type)
+			{
+				// The browser sends both of these just before the mousemove that caused them, at the same
+				// position, so keeping it would leave that move with nothing to report
+				case "mouseenter":
+
+				case "mouseleave":
+					// With a button held, the mouse is followed outside the element too
+					if (event.target == parent.element && event.buttons == 0) cacheMouseValid = false;
+
+				default:
+					cacheMouseX = x;
+					cacheMouseY = y;
+					// Once the button is let go outside the element, the mouse isn't followed from there
+					cacheMouseValid = event.type != "mouseup" || event.currentTarget == parent.element;
+			}
 		}
 		else
 		{
@@ -1941,12 +1969,6 @@ class HTML5Window
 			if (textInput == null)
 			{
 				textInput = cast Browser.document.createElement('input');
-				#if lime_enable_html5_ime
-				textInput.type = 'text';
-				#else
-				// use password instead of text to avoid IME issues on Android
-				textInput.type = Browser.navigator.userAgent.indexOf("Android") >= 0 ? 'password' : 'text';
-				#end
 				textInput.style.position = 'absolute';
 				textInput.style.opacity = "0";
 				textInput.style.color = "transparent";
@@ -1981,6 +2003,9 @@ class HTML5Window
 			{
 				parent.element.appendChild(textInput);
 			}
+
+			// The element is every window's, so this window's kind of text is given to it as it is taken
+			updateTextInputType();
 
 			if (!textInputEnabled)
 			{
@@ -2020,6 +2045,40 @@ class HTML5Window
 	public function setTextInputRect(value:Rectangle):Rectangle
 	{
 		return textInputRect = value;
+	}
+
+	public function setTextInputType(type:TextInputType, returnKey:TextInputReturnKey):Void
+	{
+		if (textInputEnabled && textInput != null)
+		{
+			updateTextInputType();
+			textInput.select();
+		}
+	}
+
+	private function updateTextInputType():Void
+	{
+		var type = "text";
+
+		#if !lime_enable_html5_ime
+		// use password instead of text to avoid IME issues on Android
+		if (Browser.navigator.userAgent.indexOf("Android") >= 0) type = "password";
+		#end
+
+		// Only for a keyboard on the screen. Without one there is nothing to tell, and the browser would offer to
+		// fill a password in, or to save the one it saw
+		if (parent.textInputType == PASSWORD && supportsScreenKeyboard()) type = "password";
+
+		if (textInput.type != type) textInput.type = type;
+
+		// Not the type "email", as the browser keeps what it thinks isn't an address from its value
+		if (parent.textInputType == EMAIL) textInput.setAttribute("inputmode", "email");
+		else
+			textInput.removeAttribute("inputmode");
+
+		if (parent.textInputReturnKey != DEFAULT) textInput.setAttribute("enterkeyhint", parent.textInputReturnKey);
+		else
+			textInput.removeAttribute("enterkeyhint");
 	}
 
 	private var imeCompositionActive = false;
@@ -2081,22 +2140,19 @@ class HTML5Window
 		unwatchDevicePixelRatio();
 		var mediaQueryString = '(resolution: ${scale}dppx)';
 		devicePixelRatioMediaQuery = Browser.window.matchMedia(mediaQueryString);
-		#if haxe4
-		devicePixelRatioMediaQuery.addEventListener("change", watchDevicePixelRatio);
-		#else
-		devicePixelRatioMediaQuery.addListener(watchDevicePixelRatio);
-		#end
+		// Safari has only addListener here before version 14
+		var query:Dynamic = devicePixelRatioMediaQuery;
+		if (query.addEventListener != null) query.addEventListener("change", watchDevicePixelRatio);
+		else query.addListener(watchDevicePixelRatio);
 	}
 
 	private function unwatchDevicePixelRatio():Void
 	{
 		if (devicePixelRatioMediaQuery != null)
 		{
-			#if haxe4
-			devicePixelRatioMediaQuery.removeEventListener("change", watchDevicePixelRatio);
-			#else
-			devicePixelRatioMediaQuery.removeListener(watchDevicePixelRatio);
-			#end
+			var query:Dynamic = devicePixelRatioMediaQuery;
+			if (query.removeEventListener != null) query.removeEventListener("change", watchDevicePixelRatio);
+			else query.removeListener(watchDevicePixelRatio);
 			devicePixelRatioMediaQuery = null;
 		}
 	}

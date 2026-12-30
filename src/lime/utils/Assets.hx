@@ -1,6 +1,5 @@
 package lime.utils;
 
-import haxe.io.Path;
 import haxe.CallStack;
 import haxe.Unserializer;
 import lime.app.Application;
@@ -590,6 +589,18 @@ class Assets
 					return;
 				}
 
+				#if lime_asset_access
+				// A class the bundle's manifest names is asked about first, so that a refusal fails this load, where
+				// fromBundle() throws it
+				var refusal = @:privateAccess AssetLibrary.__bundleRefusal(bundle);
+
+				if (refusal != null)
+				{
+					promise.error(refusal);
+					return;
+				}
+				#end
+
 				var library = AssetLibrary.fromBundle(bundle);
 
 				if (library == null)
@@ -599,7 +610,7 @@ class Assets
 				else
 				{
 					libraries.set(id, library);
-					library.onChange.add(onChange.dispatch);
+					library.onChange.add(library_onChange);
 					promise.completeWith(library.load());
 				}
 			}).onError(function(error)
@@ -612,19 +623,17 @@ class Assets
 			if (libraryPaths.exists(id))
 			{
 				path = libraryPaths[id];
-				rootPath = Path.directory(path);
+				rootPath = @:privateAccess AssetManifest.__resolveRootPath(null, path);
 			}
 			else
 			{
+				rootPath = @:privateAccess AssetManifest.__resolveRootPath(null, path);
+
 				if (StringTools.endsWith(path, ".bundle"))
 				{
-					rootPath = path;
 					path += "/library.json";
 				}
-				else
-				{
-					rootPath = Path.directory(path);
-				}
+
 				path = __cacheBreak(path);
 			}
 
@@ -636,6 +645,17 @@ class Assets
 					return;
 				}
 
+				#if lime_asset_access
+				// As for a bundle above, where fromManifest() throws it
+				var refusal = @:privateAccess AssetLibrary.__manifestRefusal(manifest);
+
+				if (refusal != null)
+				{
+					promise.error(refusal);
+					return;
+				}
+				#end
+
 				var library = AssetLibrary.fromManifest(manifest);
 
 				if (library == null)
@@ -645,7 +665,7 @@ class Assets
 				else
 				{
 					libraries.set(id, library);
-					library.onChange.add(onChange.dispatch);
+					library.onChange.add(library_onChange);
 					promise.completeWith(library.load());
 				}
 			}).onError(function(error)

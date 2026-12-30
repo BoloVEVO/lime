@@ -46,7 +46,7 @@ class CommandLineTools
 		additionalArguments = new Array<String>();
 		command = "";
 		debug = false;
-		environment = Sys.environment();
+		environment = HXProject.getSystemEnvironment();
 		includePaths = new Array<String>();
 		projectDefines = new Map<String, String>();
 		targetFlags = new Map<String, String>();
@@ -54,7 +54,11 @@ class CommandLineTools
 		userDefines = new Map<String, Dynamic>();
 		words = new Array<String>();
 
+		// Shared, or merging the overrides would bring back a variable the project removed
+		HXProject._environment = environment;
 		overrides = new HXProject();
+		// The target isn't known yet, so these are this host's, and not values of the project's to be
+		overrides.defines = new Map();
 
 		// Haxelib.setOverridePath (new Haxelib ("lime-tools"), Path.combine (Haxelib.getPath (new Haxelib ("lime")), "tools"));
 
@@ -258,6 +262,10 @@ class CommandLineTools
 						case "cppia":
 							target = System.hostPlatform;
 							targetFlags.set("cppia", "");
+
+						case "zest":
+							target = System.hostPlatform;
+							targetFlags.set("zest", "");
 
 						case "java":
 							target = System.hostPlatform;
@@ -981,6 +989,7 @@ class CommandLineTools
 			#if (lime >= "7.6.0")
 			// Log.println("  \x1b[1mcppia\x1b[0m -- Alias for host platform (using \x1b[1m-cppia\x1b[0m)");
 			#end
+			Log.println("  \x1b[1mzest\x1b[0m -- Alias for host platform (using \x1b[1m-zest\x1b[0m)");
 			Log.println("  \x1b[1muwp\x1b[0;3m/\x1b[0m\x1b[1mwinjs\x1b[0m -- Alias for \x1b[1mwindows -uwp\x1b[0m");
 			// Log.println ("  \x1b[1miphone\x1b[0;3m/\x1b[0m\x1b[1miphoneos\x1b[0m -- \x1b[1mios\x1b[0m");
 			// Log.println ("  \x1b[1miphonesim\x1b[0m -- Alias for \x1b[1mios -simulator\x1b[0m");
@@ -1108,6 +1117,7 @@ class CommandLineTools
 			#if (lime >= "7.6.0")
 			// Log.println("  \x1b[3m(windows|mac|linux)\x1b[0m \x1b[1m-cppia\x1b[0m -- Build for CPPIA instead of C++");
 			#end
+			Log.println("  \x1b[3m(windows|mac|linux)\x1b[0m \x1b[1m-zest\x1b[0m -- Build a script for a Zest host instead of C++");
 			Log.println("  \x1b[3m(windows)\x1b[0m \x1b[1m-winjs\x1b[0m -- Build for WinJS instead of C++ (implies UWP)");
 			Log.println("  \x1b[3m(windows)\x1b[0m \x1b[1m-uwp\x1b[0m -- Build for Universal Windows Platform");
 			Log.println("  \x1b[3m(html5)\x1b[0m \x1b[1m-electron\x1b[0m -- Target Electron instead of the browser");
@@ -1591,6 +1601,10 @@ class CommandLineTools
 				target = System.hostPlatform;
 				targetFlags.set("cppia", "");
 
+			case "zest":
+				target = System.hostPlatform;
+				targetFlags.set("zest", "");
+
 			case "java":
 				target = System.hostPlatform;
 				targetFlags.set("java", "");
@@ -1641,6 +1655,16 @@ class CommandLineTools
 
 			default:
 				target = cast targetName.toLowerCase();
+		}
+
+		if (targetFlags.exists("zest") && target != System.hostPlatform)
+		{
+			Log.error("The zest target runs on this machine's own platform: use \"lime " + command + " zest\", without naming another");
+		}
+
+		if (targetFlags.exists("zest") && (command == "build" || command == "test"))
+		{
+			ZestHelper.refuseHxp(projectFile);
 		}
 
 		HXProject._command = command;
@@ -1724,12 +1748,10 @@ class CommandLineTools
 
 			environment.set("haxe" + haxeVersion.split(".")[0], "1");
 
-			var haxeMajorVersion = Std.parseInt(haxeVersion.split(".")[0]);
-
 			// An IDE reads display's output as build arguments
-			if (haxeMajorVersion != null && haxeMajorVersion < 4 && command != "display")
+			if (command != "display")
 			{
-				Log.warn("Haxe " + haxeVersion + " is deprecated, and Lime 9 requires Haxe 4 or later.");
+				warnAboutHaxe3(haxeVersion);
 			}
 		}
 		catch (e:Dynamic) {}
@@ -1765,6 +1787,9 @@ class CommandLineTools
 			HXProject._target = target;
 			HXProject._targetFlags = targetFlags;
 			HXProject._userDefines = userDefines;
+
+			// A path given from the folder the tools were started in leads nowhere from the project's
+			projectFile = FileSystem.absolutePath(projectFile);
 
 			try
 			{
@@ -1836,8 +1861,11 @@ class CommandLineTools
 
 		if (config != null)
 		{
+			// The merged project is the user's config with the project merged in, and its file is still the project's
+			var projectFilePath = project.projectFilePath;
 			config.merge(project);
 			project = config;
+			if (projectFilePath != null) project.projectFilePath = projectFilePath;
 		}
 
 		project.haxedefs.set("tools", version);
@@ -1989,6 +2017,18 @@ class CommandLineTools
 		getBuildNumber(project, (project.command == "build" || project.command == "test"));
 
 		return project;
+	}
+
+	/** Warns that Haxe 3 is deprecated, where `haxeVersion`, as `haxe -version` gives it, is one of its versions **/
+	private static function warnAboutHaxe3(haxeVersion:String):Void
+	{
+		var major = Std.parseInt(haxeVersion.split(".")[0]);
+
+		if (major != null && major < 4)
+		{
+			Log.warn("Haxe 3 is deprecated, and Lime 9 removes support for it. This is Haxe " + haxeVersion
+				+ ": update to Haxe 4.3.7 or later, which Lime 9 requires.");
+		}
 	}
 
 	public static function main():Void

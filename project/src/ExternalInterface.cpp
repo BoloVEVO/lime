@@ -2879,11 +2879,11 @@ namespace lime {
 
 		#ifdef LIME_TINYFILEDIALOGS
 
-		const FileDialog::char_t* path = FileDialog::OpenDirectory (hxs_to_fd_str (title), hxs_to_fd_str (filter), hxs_to_fd_str (defaultPath));
+		std::basic_string<FileDialog::char_t> path = FileDialog::OpenDirectory (hxs_to_fd_str (title), hxs_to_fd_str (filter), hxs_to_fd_str (defaultPath));
 
-		if (path) {
+		if (!path.empty ()) {
 
-			return alloc_from_fd_str (path);
+			return alloc_from_fd_str (path.c_str ());
 
 		}
 
@@ -2898,11 +2898,11 @@ namespace lime {
 
 		#ifdef LIME_TINYFILEDIALOGS
 
-		const FileDialog::char_t* path = FileDialog::OpenDirectory (hl_vstring_to_fd_str (title), hl_vstring_to_fd_str (filter), hl_vstring_to_fd_str (defaultPath));
+		std::basic_string<FileDialog::char_t> path = FileDialog::OpenDirectory (hl_vstring_to_fd_str (title), hl_vstring_to_fd_str (filter), hl_vstring_to_fd_str (defaultPath));
 
-		if (path) {
+		if (!path.empty ()) {
 
-			return hl_fd_str_to_utf8_bytes(path);
+			return hl_fd_str_to_utf8_bytes(path.c_str ());
 
 		}
 
@@ -2917,11 +2917,11 @@ namespace lime {
 
 		#ifdef LIME_TINYFILEDIALOGS
 
-		const FileDialog::char_t* path = FileDialog::OpenFile (hxs_to_fd_str (title), hxs_to_fd_str (filter), hxs_to_fd_str (defaultPath));
+		std::basic_string<FileDialog::char_t> path = FileDialog::OpenFile (hxs_to_fd_str (title), hxs_to_fd_str (filter), hxs_to_fd_str (defaultPath));
 
-		if (path) {
+		if (!path.empty ()) {
 
-			return alloc_from_fd_str (path);
+			return alloc_from_fd_str (path.c_str ());
 
 		}
 
@@ -2936,11 +2936,11 @@ namespace lime {
 
 		#ifdef LIME_TINYFILEDIALOGS
 
-		const FileDialog::char_t* path = FileDialog::OpenFile (hl_vstring_to_fd_str (title), hl_vstring_to_fd_str (filter), hl_vstring_to_fd_str (defaultPath));
+		std::basic_string<FileDialog::char_t> path = FileDialog::OpenFile (hl_vstring_to_fd_str (title), hl_vstring_to_fd_str (filter), hl_vstring_to_fd_str (defaultPath));
 
-		if (path) {
+		if (!path.empty ()) {
 
-			return hl_fd_str_to_utf8_bytes (path);
+			return hl_fd_str_to_utf8_bytes (path.c_str ());
 
 		}
 
@@ -3004,11 +3004,11 @@ namespace lime {
 
 		#ifdef LIME_TINYFILEDIALOGS
 
-		const FileDialog::char_t* path = FileDialog::SaveFile (hxs_to_fd_str (title), hxs_to_fd_str (filter), hxs_to_fd_str (defaultPath));
+		std::basic_string<FileDialog::char_t> path = FileDialog::SaveFile (hxs_to_fd_str (title), hxs_to_fd_str (filter), hxs_to_fd_str (defaultPath));
 
-		if (path) {
+		if (!path.empty ()) {
 
-			return alloc_from_fd_str (path);
+			return alloc_from_fd_str (path.c_str ());
 
 		}
 
@@ -3023,11 +3023,11 @@ namespace lime {
 
 		#ifdef LIME_TINYFILEDIALOGS
 
-		const FileDialog::char_t* path = FileDialog::SaveFile (hl_vstring_to_fd_str (title), hl_vstring_to_fd_str (filter), hl_vstring_to_fd_str (defaultPath));
+		std::basic_string<FileDialog::char_t> path = FileDialog::SaveFile (hl_vstring_to_fd_str (title), hl_vstring_to_fd_str (filter), hl_vstring_to_fd_str (defaultPath));
 
-		if (path) {
+		if (!path.empty ()) {
 
-			return hl_fd_str_to_utf8_bytes (path);
+			return hl_fd_str_to_utf8_bytes (path.c_str ());
 
 		}
 
@@ -15972,6 +15972,14 @@ namespace lime {
 	}
 
 
+	void lime_window_set_text_input_type (value window, int type, int returnKey) {
+
+		Window* targetWindow = (Window*)val_data (window);
+		targetWindow->SetTextInputType (type, returnKey);
+
+	}
+
+
 	HL_PRIM void HL_NAME(hl_window_set_text_input_rect) (HL_CFFIPointer* window, Rectangle* rect) {
 
 		Window* targetWindow = (Window*)window->ptr;
@@ -16554,6 +16562,7 @@ namespace lime {
 	DEFINE_PRIME2 (lime_window_set_resizable);
 	DEFINE_PRIME2v (lime_window_set_text_input_enabled);
 	DEFINE_PRIME2v (lime_window_set_text_input_rect);
+	DEFINE_PRIME3v (lime_window_set_text_input_type);
 	DEFINE_PRIME2 (lime_window_set_title);
 	DEFINE_PRIME2v (lime_window_set_appearance);
 	DEFINE_PRIME1 (lime_window_get_appearance);

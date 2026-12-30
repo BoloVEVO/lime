@@ -278,10 +278,21 @@ import flash.media.Sound;
 				var libPath = getPath(id);
 				if (libPath == null) libPath = id;
 
-				var path = Path.join([basePath, libPath]);
-				path = __cacheBreak(path);
+				var path = __cacheBreak(__resolvePath(basePath + libPath));
 
 				var packedData_onProgress = __ifLoadingProgress(loading, load_onProgress.bind(this.id));
+
+				#if lime_asset_access
+				// The pack is the one file this library reads: refused, the load ends as it does when the pack fails to load
+				var refusal = @:privateAccess AssetLibrary.__pathRefusal(path);
+
+				if (refusal != null)
+				{
+					__packLoaded(refusal);
+					promise.error(refusal);
+					return promise.future;
+				}
+				#end
 
 				Bytes.loadFromFile(path)
 					.onProgress(packedData_onProgress)

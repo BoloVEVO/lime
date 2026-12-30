@@ -2,6 +2,7 @@
 #include "SDLCursor.h"
 #include "SDLApplication.h"
 #include "SDLMenu.h"
+#include "SDLScreenKeyboard.h"
 #include "../../graphics/opengl/OpenGL.h"
 #include "../../graphics/opengl/OpenGLBindings.h"
 #include "../../graphics/opengl/OpenGLShareGroups.h"
@@ -492,8 +493,10 @@ namespace lime {
 #ifdef HX_MACOS
 	bool EnableTransparentWindow (SDL_Window* sdlWindow);
 	void EnableTransparentOpenGLSurface ();
+	void UpdateOpenGLSurface ();
 #else
 	static void EnableTransparentOpenGLSurface () {}
+	static void UpdateOpenGLSurface () {}
 #endif
 
 #if defined (HX_LINUX) && !defined (RASPBERRYPI)
@@ -1135,6 +1138,17 @@ namespace lime {
 		}
 		#endif
 
+		// Where no OpenGL window can be made at all, as with SDL's dummy driver, which tests run on without a display,
+		// the window is drawn in software, as it is where only its context can't be made
+		if (!sdlWindow && (sdlWindowFlags & SDL_WINDOW_OPENGL)) {
+
+			SDL_LogWarn (SDL_LOG_CATEGORY_VIDEO, "Could not create an OpenGL window, drawing without OpenGL: %s", SDL_GetError ());
+
+			sdlWindowFlags &= ~SDL_WINDOW_OPENGL;
+			sdlWindow = SDL_CreateWindow (title, windowX, windowY, width, height, sdlWindowFlags);
+
+		}
+
 		// Each try above keeps the compositor, and later windows ask for themselves
 		#ifdef SDL_HINT_VIDEO_X11_NET_WM_BYPASS_COMPOSITOR
 		if (keepCompositor) {
@@ -1188,7 +1202,7 @@ namespace lime {
 
 			// }
 
-			CreateOpenGLContext ();
+			if (sdlWindowFlags & SDL_WINDOW_OPENGL) CreateOpenGLContext ();
 
 			#ifdef SOFTWARE_OPENGL
 			// Without a hardware context, the first window tries again in software
@@ -1899,9 +1913,9 @@ namespace lime {
 
 		}
 
-		if (sdlWindow && context) {
+		if (sdlWindow && context && SDL_GL_MakeCurrent (sdlWindow, context) == 0) {
 
-			SDL_GL_MakeCurrent (sdlWindow, context);
+			UpdateOpenGLSurface ();
 
 		}
 
@@ -3074,6 +3088,13 @@ namespace lime {
 		}
 
 		SDL_SetTextInputRect(&bounds);
+	}
+
+
+	void SDLWindow::SetTextInputType (int type, int returnKey) {
+
+		SDLScreenKeyboard::SetType (sdlWindow, type, returnKey);
+
 	}
 
 

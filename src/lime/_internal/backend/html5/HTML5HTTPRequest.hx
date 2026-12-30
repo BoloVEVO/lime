@@ -79,18 +79,19 @@ class HTML5HTTPRequest
 			for (key in parent.formData.keys())
 			{
 				if (query.length > 0) query += "&";
+				var name = StringTools.urlEncode(key) + "=";
 				var value:Dynamic = parent.formData.get(key);
 				if (key.indexOf("[]") > -1 && (value is Array))
 				{
 					var arrayValue:String = Lambda.map(value, function(v:String)
 					{
 						return StringTools.urlEncode(v);
-					}).join('&amp;${key}=');
-					query += StringTools.urlEncode(key) + "=" + arrayValue;
+					}).join("&" + name);
+					query += name + arrayValue;
 				}
 				else
 				{
-					query += StringTools.urlEncode(key) + "=" + StringTools.urlEncode(Std.string(value));
+					query += name + StringTools.urlEncode(Std.string(value));
 				}
 			}
 
@@ -125,7 +126,8 @@ class HTML5HTTPRequest
 
 		for (header in parent.headers)
 		{
-			if (header.name == "Content-Type")
+			// Field names are case-insensitive, and the browser joins the values of a header that is set twice
+			if (header.name.toLowerCase() == "content-type")
 			{
 				contentType = header.value;
 			}
@@ -135,7 +137,8 @@ class HTML5HTTPRequest
 			}
 		}
 
-		if (parent.contentType != null)
+		// A request has this type from the start, so a header given for the data is used over it
+		if (parent.contentType != null && (contentType == null || parent.contentType != "application/x-www-form-urlencoded"))
 		{
 			contentType = parent.contentType;
 		}
